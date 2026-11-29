@@ -1124,7 +1124,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 35; /* Version 35 */
+    const APP_VERSION = 36; /* Version 36 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1293,7 +1293,11 @@
           { type: "checkbox", id: "gwDachdecker", label: "Dachdecker" },
           { type: "checkbox", id: "gwBodenleger", label: "Bodenleger" },
           { type: "checkbox", id: "gwMalerTrockenbauer", label: "Maler / Trockenbauer" },
-          { type: "checkbox", id: "gwTrocknung", label: "Trocknung / Leckortung" },
+          { type: "checkbox", id: "gwTrocknung", label: "Trocknung" },
+          { type: "checkbox", id: "gwLeckortung", label: "Leckortung" },
+          { type: "checkbox", id: "gwSanitaerInstallateur", label: "Sanitär-Installateur" },
+          { type: "checkbox", id: "gwElektroInstallateur", label: "Elektro-Installateur" },
+          { type: "checkbox", id: "gwGebaeudeabdichtung", label: "Fachfirma für Gebäudeabdichtung" },
           { type: "text", id: "gwSonstiges", label: "sonstiges" },
 
           { type: "section", title: "Vermutliche Schadenshöhe (keine Gesamtschadenermittlung)" },
@@ -1434,6 +1438,13 @@
         const val = out.values[id];
         out.values[id] = (val === true || val === "ja") ? true : null;
       });
+      /* v36: alter kombinierter Punkt "Trocknung / Leckortung" → beide Punkte, wenn er angehakt war */
+      const rawVals = (a && a.values && typeof a.values === "object") ? a.values : {};
+      if (!Object.prototype.hasOwnProperty.call(rawVals, "gwLeckortung")) {
+        out.values.gwLeckortung = (out.values.gwTrocknung === true);
+      } else {
+        out.values.gwLeckortung = (out.values.gwLeckortung === true);
+      }
       return out;
     }
 
@@ -3633,6 +3644,10 @@
           ${cbItem(v.gwBodenleger, "Bodenleger")}
           ${cbItem(v.gwMalerTrockenbauer, "Maler / Trockenbauer")}
           ${cbItem(v.gwTrocknung, "Trocknung")}
+          ${cbItem(v.gwLeckortung, "Leckortung")}
+          ${cbItem(v.gwSanitaerInstallateur, "Sanitär-Installateur")}
+          ${cbItem(v.gwElektroInstallateur, "Elektro-Installateur")}
+          ${cbItem(v.gwGebaeudeabdichtung, "Fachfirma für Gebäudeabdichtung")}
           ${cbItem(!!String(v.gwSonstiges || "").trim(), "sonstiges" + (v.gwSonstiges ? ": " + v.gwSonstiges : ""))}
         </div>
 
@@ -4164,16 +4179,19 @@
       }
       {
         const g = (by) => Y(by);
-        let by = g(210.87); T(X0, by, "Erforderliche Gewerke", true);
-        by = g(216.83); cbx(19.85, by, v.gwMaurer, "Maurer"); cbx(76.2, by, v.gwFliesenleger, "Fliesenleger");
-        by = g(222.17); cbx(19.85, by, v.gwDachdecker, "Dachdecker"); cbx(76.2, by, v.gwBodenleger, "Bodenleger");
-        by = g(227.42); cbx(19.85, by, v.gwMalerTrockenbauer, "Maler / Trockenbauer"); cbx(76.2, by, v.gwTrocknung, "Trocknung / Leckortung");
-        by = g(232.75); cbx(19.85, by, filled(v.gwSonstiges), "sonstiges:", clip(v.gwSonstiges, 140));
-        by = g(239.69); T(X0, by, "Eingeschätzte Schadenshöhe", true);
+        /* v36: zwei Zeilen mehr (Trocknung und Leckortung getrennt, drei neue Gewerke); engerer Abstand, alles bleibt auf Seite 3 */
+        let by = g(208.00); T(X0, by, "Erforderliche Gewerke", true);
+        by = g(213.00); cbx(19.85, by, v.gwMaurer, "Maurer"); cbx(76.2, by, v.gwFliesenleger, "Fliesenleger");
+        by = g(217.80); cbx(19.85, by, v.gwDachdecker, "Dachdecker"); cbx(76.2, by, v.gwBodenleger, "Bodenleger");
+        by = g(222.60); cbx(19.85, by, v.gwMalerTrockenbauer, "Maler / Trockenbauer"); cbx(76.2, by, v.gwTrocknung, "Trocknung");
+        by = g(227.40); cbx(19.85, by, v.gwLeckortung, "Leckortung"); cbx(76.2, by, v.gwSanitaerInstallateur, "Sanitär-Installateur");
+        by = g(232.20); cbx(19.85, by, v.gwElektroInstallateur, "Elektro-Installateur"); cbx(76.2, by, v.gwGebaeudeabdichtung, "Fachfirma für Gebäudeabdichtung");
+        by = g(237.00); cbx(19.85, by, filled(v.gwSonstiges), "sonstiges:", clip(v.gwSonstiges, 140));
+        by = g(242.50); T(X0, by, "Eingeschätzte Schadenshöhe", true);
         const kosten = String(v.shKostenschaetzung || "");
-        by = g(245.71); cbx(19.85, by, /über\s*2000/i.test(kosten), "über 2000,00 €");
-        by = g(251.00); cbx(19.85, by, /unter\s*2000/i.test(kosten), "unter 2000,00 €");
-        by = g(256.29); cbx(19.85, by, /nicht einzuschätzen/i.test(kosten), "nicht einzuschätzen");
+        by = g(247.50); cbx(19.85, by, /über\s*2000/i.test(kosten), "über 2000,00 €");
+        by = g(252.30); cbx(19.85, by, /unter\s*2000/i.test(kosten), "unter 2000,00 €");
+        by = g(257.10); cbx(19.85, by, /nicht einzuschätzen/i.test(kosten), "nicht einzuschätzen");
       }
 
       /* ================= Fotoseiten: 3 Fotos je Seite, Text links, Foto rechts ================= */
@@ -4203,10 +4221,12 @@
       const m = current.mitarbeiter || {};
       const ortZeile = [meta.plz, meta.ort].filter(Boolean).join(" ");
       const kundeAdr = [[meta.anrede, meta.kunde].filter(Boolean).join(" "), meta.strasse, ortZeile].filter(Boolean).join("\n");
+      /* v36: Block „Kunde“ im Servicereport = Rechnungsempfänger (mehrzeilig); leer = bisher Kundenadresse */
+      const rechnung = String(v.rechnungsempfaenger || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean).join("\n");
       const today = fmtDateDe(todayDate());
       return {
         nr: noQ(meta.auftragsNr || v.schadenNr),
-        kunde: kundeAdr,
+        kunde: rechnung || kundeAdr,
         auftragnehmer: noQ(m.auftragnehmer),
         einsatzort: String(m.einsatzort || "").trim() ? m.einsatzort : (String(v.objektEinsatzort || "").trim() ? String(v.objektEinsatzort).trim() : kundeAdr),
         zustaendig: String(m.zustaendig || "").trim() || "Nicht definiert",
@@ -4261,7 +4281,8 @@
         label(L, y, HALF, HH, r[0]); label(L + HALF, y, HALF, HH, r[2]);
         y += HH;
         const h = Math.max(textH(r[1], HALF, 3), textH(r[3], HALF, 3));
-        content(L, y, HALF, h, r[1], 6); content(L + HALF, y, HALF, h, r[3], 6);
+        const maxL = Math.max(3, nLines(r[1], HALF), nLines(r[3], HALF));
+        content(L, y, HALF, h, r[1], maxL); content(L + HALF, y, HALF, h, r[3], maxL);
         y += h;
       });
 
