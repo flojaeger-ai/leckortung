@@ -1124,7 +1124,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 36; /* Version 36 */
+    const APP_VERSION = 37; /* Version 37 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1186,7 +1186,6 @@
           { type: "checkbox", id: "anwesendInstallateur", label: "Installateur" },
           { type: "checkbox", id: "anwesendSonstige", label: "sonstige Person" },
           { type: "text", id: "personVorOrt", label: "Person vor Ort" },
-          { type: "tel", id: "personVorOrtTel", label: "Telefon-Nr." },
 
           { type: "textarea", id: "allgemeineInformationen", label: "Allgemeine Informationen" },
           { type: "textarea", id: "schadensbild", label: "Schadensbild" },
@@ -1275,7 +1274,7 @@
           { type: "section", title: "Weitere Maßnahmen" },
           { type: "checkbox", id: "maReparaturInstallateur", label: "Reparatur durch Installateur erforderlich" },
           { type: "checkbox", id: "maSanierung", label: "Sanierung erforderlich" },
-          { type: "select", id: "maSchadensaufnahme", label: "Schadensaufnahme", default: "durchgeführt", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
+          { type: "select", id: "maSchadensaufnahme", label: "Schadensaufnahme", default: "durchgeführt", options: ["", "durchgeführt", "Schadensaufnahme, teilweise durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "select", id: "maTrocknung", label: "Trocknung", default: "nicht erforderlich", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "select", id: "maSofortmassnahme", label: "Sofortmaßnahme", default: "durchgeführt", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "checkbox", id: "maDetailsTrocknungsangebot", label: "Details siehe Trocknungsangebot (folgt)" },
@@ -3499,7 +3498,7 @@
           ${cbItem(v.anwesendInstallateur, "Installateur")}
           ${cbItem(v.anwesendSonstige, "sonstige Person")}
         </div>
-        <div class="line">Person vor Ort: ${ptxt(v.personVorOrt)}${v.personVorOrtTel ? " &nbsp; Telefon-Nr.: " + ptxt(v.personVorOrtTel) : ""}</div>
+        <div class="line">Person vor Ort: ${ptxt(v.personVorOrt)}</div>
         <div class="h-sub">Allgemeine Informationen</div>
         <div class="bodytext">${ptxt(v.allgemeineInformationen)}</div>
         <div class="h-sub">Aufgabenstellung/vorgefundenes Schadensbild</div>
@@ -4081,9 +4080,20 @@
       cbx(19.85, 148.59, v.anwesendVn, "Versicherungsnehmer"); cbx(58.76, 148.59, v.anwesendMieter, "Mieter");
       cbx(19.85, 153.88, v.anwesendEigentuemer, "Eigentümer"); cbx(58.76, 153.88, v.anwesendInstallateur, "Installateur");
       cbx(19.85, 159.17, v.anwesendSonstige, "sonstige Person:");
-      T(48.43, 159.17, clip(v.personVorOrt, 40));
-      T(91.53, 159.17, "Telefon:"); T(104.2, 159.17, clip(v.personVorOrtTel, XR - 104.2));
-      flowBy = 167.72;
+      /* v37: keine Telefon-Spalte mehr; Namensfeld nutzt die volle Restbreite, bricht um, schneidet nicht ab */
+      {
+        const nameX = 48.43, nameW = XR - nameX;
+        const sonstName = String(v.personVorOrt || "").replace(/\s*\n+\s*/g, " ").trim();
+        let nameSize = S;
+        let nameLines = sonstName ? wrapLines(sonstName, nameW, nameSize, false) : [];
+        if (nameLines.length > 2) {
+          const smaller = 6.96;
+          const alt = wrapLines(sonstName, nameW, smaller, false);
+          if (alt.length < nameLines.length) { nameSize = smaller; nameLines = alt; }
+        }
+        nameLines.forEach((ln, i) => T(nameX, 159.17 + i * LP, ln, false, nameSize));
+        flowBy = 167.72 + Math.max(0, nameLines.length - 1) * LP;
+      }
       block("Allgemeine Informationen", v.allgemeineInformationen, 6.02);
       block("Aufgabenstellung/vorgefundenes Schadensbild", v.schadensbild, 6.02);
       block("Kurzergebnis zur Schadensursache", v.schadensursache, 6.02);
