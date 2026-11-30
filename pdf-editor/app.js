@@ -98,7 +98,39 @@ async function idb(mode, key, val) {
 let saveT = null;
 function scheduleSave() {
   clearTimeout(saveT);
-  saveT = setTimeout(() => { if (pdfBytes) idb("put", "state", { v: 7, objects, formValues }); }, 400);
+  saveT = setTimeout(() => {
+    if (!pdfBytes) return;
+    if (!EMBED) idb("put", "state", { v: 7, objects, formValues });
+    else hostPersistSend();
+  }, 400);
+}
+/* v38: Editor-Zustand an die App (pro Auftrag) – nur wenn wirklich eine PDF geladen ist */
+function hostPersistSend() {
+  if (!EMBED || !pdfBytes || !pdfBytes.byteLength) return;
+  try {
+    const objectsCopy = JSON.parse(JSON.stringify(objects));
+    const formsCopy = JSON.parse(JSON.stringify(formValues));
+    const copy = pdfBytes.slice();
+    const buf = copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength);
+    window.parent.postMessage({
+      type: "pdfed-persist",
+      name: fileName || "Dokument.pdf",
+      buffer: buf,
+      objects: objectsCopy,
+      formValues: formsCopy
+    }, HOST, [buf]);
+  } catch (e) { console.warn("persist", e); }
+}
+let persistFlushing = false;
+function flushHostPersist() {
+  if (!EMBED || persistFlushing) return;
+  persistFlushing = true;
+  try {
+    clearTimeout(saveT);
+    saveT = null;
+    if (typeof editing !== "undefined" && editing) finishEdit();
+    hostPersistSend();
+  } finally { persistFlushing = false; }
 }
 
 
@@ -147,6 +179,7 @@ $("#btnClose").onclick = async () => {
   await idb("del", "pdf"); await idb("del", "state"); await idb("del", "handle"); fileHandle = null;
   resetDoc(); document.body.classList.remove("has-doc"); $("#title").textContent = "PDF bearbeiten";
   $("#btnClose").disabled = true;
+  if (EMBED) window.parent.postMessage({ type: "pdfed-cleared" }, HOST);
 };
 
 function resetDoc() {
@@ -195,6 +228,7 @@ async function loadPdf(bytes, name, saved) {
   zoom = 1; layout(); viewer.scrollTop = 0; viewer.scrollLeft = 0;
   renderVisibleSoon(0);
   updatePageInd();
+  if (EMBED) flushHostPersist();
 }
 
 function fieldKind(a) {
@@ -1351,10 +1385,11 @@ function deleteObj(id) {
 /* ---------- Verlauf ---------- */
 function commit() {
   const snap = JSON.stringify(objects);
-  if (snap === hist[hIndex]) { scheduleSave(); return; }
+  if (snap === hist[hIndex]) { scheduleSave(); if (EMBED) flushHostPersist(); return; }
   hist = hist.slice(0, hIndex + 1); hist.push(snap);
   if (hist.length > 150) hist.shift();
   hIndex = hist.length - 1; updateUndo(); scheduleSave();
+  if (EMBED) flushHostPersist();
 }
 function undo() { finishEdit(); if (hIndex > 0) { hIndex--; objects = JSON.parse(hist[hIndex]); selectedId = null; renderAll(); updateUndo(); scheduleSave(); } }
 function redo() { finishEdit(); if (hIndex < hist.length - 1) { hIndex++; objects = JSON.parse(hist[hIndex]); selectedId = null; renderAll(); updateUndo(); scheduleSave(); } }
@@ -1748,7 +1783,7 @@ $("#readyShare").onclick = async () => {
 
 
 /* ---------- Anbindung an die Leckortungs-App ---------- */
-$("#btnBack").onclick = () => { finishEdit(); closePop(); window.parent.postMessage({ type: "pdfed-close" }, HOST); };
+$("#btnBack").onclick = () => { finishEdit(); flushHostPersist(); closePop(); window.parent.postMessage({ type: "pdfed-close" }, HOST); };
 function renderHostDocs(docs) {
   const box = $("#hostdocs"); box.innerHTML = "";
   (docs || []).forEach((d) => {
@@ -1764,10 +1799,21 @@ window.addEventListener("message", async (e) => {
   if (d.type === "pdfed-docs") renderHostDocs(d.docs);
   else if (d.type === "pdfed-error") { busy(false); toast(d.message || "Dokument konnte nicht erzeugt werden"); }
   else if (d.type === "pdfed-open" && d.buffer) {
-    if (pdfBytes && isDirty() && !confirm("Aktuelle Bearbeitung verwerfen und das Dokument öffnen?")) { busy(false); return; }
-    try { busy(true, "PDF wird geöffnet …"); await loadPdf(new Uint8Array(d.buffer), d.name || "Dokument.pdf", null); fileHandle = null; }
+    if (!d.restore && pdfBytes && isDirty() && !confirm("Aktuelle Bearbeitung verwerfen und das Dokument öffnen?")) { busy(false); return; }
+    try {
+      busy(true, "PDF wird geöffnet …");
+      const state = d.state && typeof d.state === "object" ? d.state : null;
+      await loadPdf(new Uint8Array(d.buffer), d.name || "Dokument.pdf", state);
+      fileHandle = null;
+    }
     catch (err) { console.error(err); alert("Die Datei konnte nicht geöffnet werden.\n" + (err && err.message ? err.message : err)); }
     finally { busy(false); }
+  } else if (d.type === "pdfed-reset") {
+    resetDoc(); document.body.classList.remove("has-doc"); $("#title").textContent = "PDF bearbeiten";
+    $("#btnClose").disabled = true;
+  } else if (d.type === "pdfed-flush") {
+    flushHostPersist();
+    window.parent.postMessage({ type: "pdfed-flushed", loaded: !!pdfBytes, name: fileName || "" }, HOST);
   } else if (d.type === "pdfed-query") {
     window.parent.postMessage({ type: "pdfed-state", loaded: !!pdfBytes, name: fileName || "", dirty: !!(pdfBytes && isDirty()) }, HOST);
   } else if (d.type === "pdfed-export") {
@@ -1784,6 +1830,12 @@ window.addEventListener("message", async (e) => {
 });
 if (EMBED) window.parent.postMessage({ type: "pdfed-ready" }, HOST);
 
+if (EMBED) {
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flushHostPersist(); });
+  window.addEventListener("pagehide", () => flushHostPersist());
+  window.addEventListener("freeze", () => flushHostPersist());
+}
+
 /* ---------- Start ---------- */
 setTool("write");
 (async () => {
@@ -1799,7 +1851,7 @@ setTool("write");
     finally { busy(false); }
   }
 })();
-window.__pdfEditor = { get objects() { return objects; }, get formValues() { return formValues; }, get pages() { return pages; }, get loaded() { return !!pdfBytes; }, get fileName() { return fileName; }, buildExport, setTool, loadPdf, layoutText, get fileHandle() { return fileHandle; }, outName, setZoom, get baseScale() { return baseScale; } };
+window.__pdfEditor = { get objects() { return objects; }, get formValues() { return formValues; }, get pages() { return pages; }, get loaded() { return !!pdfBytes; }, get fileName() { return fileName; }, buildExport, setTool, loadPdf, layoutText, get fileHandle() { return fileHandle; }, outName, setZoom, get baseScale() { return baseScale; }, flushHostPersist };
 
 /* ---------- service worker (network-first, auto update) ---------- */
 function setupServiceWorker() {

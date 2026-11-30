@@ -1124,7 +1124,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 37; /* Version 37 */
+    const APP_VERSION = 38; /* Version 38 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -2818,6 +2818,7 @@
       });
     }
     function newAuftrag() {
+      const prevId = current && current.id;
       syncCurrentIntoList();
       current = freshAuftrag();
       photoSortMode = "custom";
@@ -2828,11 +2829,13 @@
       showView("overview");
       toast("Neuer Auftrag angelegt");
       renderReportList();
+      if (typeof pdfEdOnAuftragChange === "function") pdfEdOnAuftragChange(prevId);
     }
 
     function openAuftrag(id) {
       const found = reports.find((r) => r.id === id);
       if (!found) return;
+      const prevId = current && current.id;
       found.neu = false;
       current = migrateAuftrag(JSON.parse(JSON.stringify(found)));
       persistList();
@@ -2842,6 +2845,7 @@
       showView("overview");
       closeDrawer();
       toast("Auftrag geöffnet");
+      if (typeof pdfEdOnAuftragChange === "function") pdfEdOnAuftragChange(prevId);
     }
 
     async function deleteAuftrag(id, ev) {
@@ -2851,6 +2855,11 @@
       persistList();
       try { await idbDeleteAuftragPhotos(id); } catch (e) {}
       await sigDeleteFor(id);
+      try { await edDelete(id); } catch (e) {}
+      if (typeof pdfEdOwner !== "undefined" && pdfEdOwner === id) {
+        if (typeof pdfEdResetIframe === "function") pdfEdResetIframe();
+        pdfEdOwner = null;
+      }
       if (sigStore.owner === id) { clearTimeout(sigSaveTimer); sigSaveTimer = null; sigStore.ma = []; sigStore.kunde = []; sigStore.maAspect = SIG_PAD_ASPECT; sigStore.kundeAspect = SIG_PAD_ASPECT; sigStore.owner = null; }
       if (current.id === id) {
         current = freshAuftrag();
@@ -4559,8 +4568,8 @@
     }
     function sigPersistSoon() { clearTimeout(sigSaveTimer); sigSaveTimer = setTimeout(sigPersist, 250); }
     function sigDeleteFor(id) { return sigDbOp("readwrite", (st) => st.delete(id)).catch(() => {}); }
-    window.addEventListener("pagehide", () => { if (sigSaveTimer) sigPersist(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && sigSaveTimer) sigPersist(); });
+    window.addEventListener("pagehide", () => { if (sigSaveTimer) sigPersist(); if (typeof pdfEdFlush === "function") pdfEdFlush(); });
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") { if (sigSaveTimer) sigPersist(); if (typeof pdfEdFlush === "function") pdfEdFlush(); } });
     function sigSyncOwner() {
       if (sigStore.owner !== current.id) {
         if (sigStore.owner && sigSaveTimer) sigPersist();
@@ -5040,10 +5049,10 @@
           new File([pdf2], base + "_Servicereport.pdf", { type: "application/pdf" }),
           new File([docx], base + "_Notizen.docx", { type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" })
         ];
-        /* v34: bearbeitete PDF aus dem Editor nur, wenn dort gerade ein Dokument geladen ist (nichts dauerhaft gespeichert) */
+        /* v38: bearbeitete PDF, wenn für diesen Bericht ein Dokument geladen/gespeichert ist */
         const extra = await pdfEdExportForDocs(base);
         if (extra) files.push(extra);
-        showDocsSheet(files, extra ? "Die bearbeitete PDF aus dem PDF-Editor ist enthalten. Der Editor selbst speichert nichts – nach einem Neuladen der Seite ist die Bearbeitung dort weg." : "");
+        showDocsSheet(files, extra ? "Die bearbeitete PDF aus dem PDF-Editor ist enthalten. Sie wird mit diesem Bericht gespeichert und bleibt nach einem Neuladen erhalten." : "");
       } catch (err) {
         console.error(err);
         toast("Dokumente konnten nicht erzeugt werden.", true);
@@ -5136,15 +5145,134 @@
       if (all) all.addEventListener("click", () => doShare(shareable));
       document.getElementById("saveClose").addEventListener("click", closeSaveFallback);
     }
-    /* ---------- PDF-Editor (eigener Ordner pdf-editor/, im iframe; Export über saveFiles) ----------
-       Es wird nichts dauerhaft gespeichert (kein localStorage/IndexedDB im eingebetteten Editor):
-       Unterschriften werden pro Dokument frisch gezeichnet und nur ins exportierte PDF eingebettet. */
+    /* ---------- PDF-Editor (pdf-editor/, iframe) ----------
+       v38: Das im Editor geladene Dokument wird pro Auftrag in IndexedDB "leckortung-editor" gespeichert
+       (PDF + Bearbeitungsstand) und in der Sicherung mitgeführt – nur wenn wirklich eine PDF geladen ist,
+       keine leeren Einträge. Nie in einen anderen Auftrag übernommen; beim Löschen des Auftrags mitgelöscht.
+       v31-Unterschriften im Bericht (leckortung-signaturen) bleiben davon unabhängig. */
+    const ED_DB_NAME = "leckortung-editor";
+    let edDbPromise = null;
     let pdfEdFrame = null, pdfEdReady = false, pdfEdPending = null;
+    let pdfEdOwner = null, pdfEdLoadedFor = null;
+    let pdfEdSwitchPromise = Promise.resolve();
+    function openEdDb() {
+      if (edDbPromise) return edDbPromise;
+      edDbPromise = new Promise((resolve, reject) => {
+        const req = indexedDB.open(ED_DB_NAME, 1);
+        req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains("docs")) db.createObjectStore("docs", { keyPath: "auftragId" }); };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+      return edDbPromise;
+    }
+    async function edDbOp(mode, fn) {
+      const db = await openEdDb();
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction("docs", mode);
+        let out;
+        const r = fn(tx.objectStore("docs"));
+        if (r) r.onsuccess = () => { out = r.result; };
+        tx.oncomplete = () => resolve(out);
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    function edGet(id) { return id ? edDbOp("readonly", (st) => st.get(id)).catch(() => null) : Promise.resolve(null); }
+    function edDelete(id) { return id ? edDbOp("readwrite", (st) => st.delete(id)).catch(() => {}) : Promise.resolve(); }
+    function edPut(rec) {
+      if (!rec || !rec.auftragId || !rec.pdf || !rec.pdf.size) return Promise.resolve();
+      return edDbOp("readwrite", (st) => st.put(rec)).catch((e) => { console.warn("Editor-PDF speichern", e); toast("Bearbeitete PDF konnte nicht gespeichert werden.", true); });
+    }
+    function edSaveFromMessage(d) {
+      const id = pdfEdOwner;
+      if (!id || !d || !d.buffer || !d.buffer.byteLength) return Promise.resolve();
+      const blob = new Blob([d.buffer], { type: "application/pdf" });
+      if (!blob.size) return Promise.resolve();
+      pdfEdLoadedFor = id;
+      return edPut({
+        auftragId: id,
+        name: String(d.name || "Dokument.pdf"),
+        pdf: blob,
+        objects: Array.isArray(d.objects) ? d.objects : [],
+        formValues: (d.formValues && typeof d.formValues === "object") ? d.formValues : {},
+        updatedAt: nowIso()
+      });
+    }
     function pdfEdDocs() {
       return [{ kind: "lb", label: "Leckortungsbericht dieses Auftrags öffnen" }, { kind: "sr", label: "Servicereport dieses Auftrags öffnen" }];
     }
     function pdfEdPost(msg, transfer) {
       if (pdfEdFrame && pdfEdFrame.contentWindow) pdfEdFrame.contentWindow.postMessage(msg, location.origin, transfer || []);
+    }
+    function mountPdfEdFrame() {
+      if (pdfEdFrame) return;
+      pdfEdFrame = document.createElement("iframe");
+      pdfEdFrame.id = "pdfEditorFrame";
+      pdfEdFrame.className = "pdfed-frame";
+      pdfEdFrame.title = "PDF bearbeiten";
+      pdfEdFrame.setAttribute("allow", "clipboard-write");
+      pdfEdFrame.src = "pdf-editor/index.html?v=" + APP_VERSION;
+      document.body.appendChild(pdfEdFrame);
+      window.addEventListener("message", (e) => {
+        if (e.origin !== location.origin || !pdfEdFrame || e.source !== pdfEdFrame.contentWindow || !e.data) return;
+        const d = e.data;
+        if (d.type === "pdfed-ready") {
+          pdfEdReady = true;
+          pdfEdPost({ type: "pdfed-docs", docs: pdfEdDocs() });
+          if (pdfEdOwner) pdfEdRestoreIfAny(pdfEdOwner);
+        } else if (d.type === "pdfed-close") closePdfEditor();
+        else if (d.type === "pdfed-cleared") {
+          pdfEdLoadedFor = null;
+          if (pdfEdOwner) edDelete(pdfEdOwner);
+        } else if (d.type === "pdfed-persist") edSaveFromMessage(d);
+        else if (d.type === "pdfed-fetch") pdfEdSendDoc(d.kind === "sr" ? "sr" : "lb");
+        else if (d.type === "pdfed-save" && d.buffer) {
+          const name = String(d.name || "Dokument.pdf").replace(/[\\/]/g, "_");
+          saveFiles([new File([d.buffer], name, { type: "application/pdf" })]);
+        } else if (d.type === "pdfed-state" || d.type === "pdfed-export-result" || d.type === "pdfed-flushed") {
+          if (pdfEdPending) { const p = pdfEdPending; pdfEdPending = null; p(d); }
+        }
+      });
+    }
+    function pdfEdReadyWait(timeoutMs) {
+      if (pdfEdReady) return Promise.resolve(true);
+      mountPdfEdFrame();
+      return new Promise((resolve) => {
+        const t0 = Date.now(), ms = timeoutMs || 15000;
+        const iv = setInterval(() => {
+          if (pdfEdReady) { clearInterval(iv); resolve(true); }
+          else if (Date.now() - t0 > ms) { clearInterval(iv); resolve(false); }
+        }, 40);
+      });
+    }
+    function pdfEdResetIframe() {
+      if (pdfEdReady) pdfEdPost({ type: "pdfed-reset" });
+      pdfEdLoadedFor = null;
+    }
+    async function pdfEdFlush() {
+      if (!pdfEdFrame || !pdfEdReady) return;
+      await pdfEdAsk("pdfed-flush", 4000);
+    }
+    async function pdfEdRestoreIfAny(id) {
+      if (!id || !pdfEdReady) return false;
+      if (pdfEdLoadedFor === id) return true;
+      const rec = await edGet(id);
+      if (!rec || !rec.pdf || !rec.pdf.size) return false;
+      try {
+        const buf = await rec.pdf.arrayBuffer();
+        pdfEdLoadedFor = id;
+        pdfEdPost({ type: "pdfed-open", name: rec.name || "Dokument.pdf", buffer: buf, state: { v: 7, objects: rec.objects || [], formValues: rec.formValues || {} }, restore: true }, [buf]);
+        return true;
+      } catch (e) { console.warn("Editor-PDF laden", e); pdfEdLoadedFor = null; return false; }
+    }
+    function pdfEdOnAuftragChange(prevId) {
+      pdfEdSwitchPromise = pdfEdSwitchPromise.then(async () => {
+        if (prevId && pdfEdOwner === prevId) await pdfEdFlush();
+        if (pdfEdOwner && current && pdfEdOwner !== current.id) {
+          closePdfEditor();
+          pdfEdResetIframe();
+          pdfEdOwner = null;
+        }
+      }).catch((e) => console.warn("Editor Auftragwechsel", e));
     }
     async function pdfEdSendDoc(kind) {
       try {
@@ -5158,37 +5286,31 @@
         if (kind === "lb") { bytes = buildLeckPdf(await collectPhotoImages()); name = base + "_Leckortungsbericht.pdf"; }
         else { bytes = buildServicePdf({ ma: sigStore.ma, kunde: sigStore.kunde, maAspect: sigStore.maAspect, kundeAspect: sigStore.kundeAspect }); name = base + "_Servicereport.pdf"; }
         const buf = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+        if (current && current.id) pdfEdOwner = current.id;
+        pdfEdLoadedFor = null;
         pdfEdPost({ type: "pdfed-open", name, buffer: buf }, [buf]);
       } catch (err) {
         console.error(err);
         pdfEdPost({ type: "pdfed-error", message: "Dokument konnte nicht erzeugt werden." });
       }
     }
-    function openPdfEditor() {
-      if (!pdfEdFrame) {
-        pdfEdFrame = document.createElement("iframe");
-        pdfEdFrame.id = "pdfEditorFrame";
-        pdfEdFrame.className = "pdfed-frame";
-        pdfEdFrame.title = "PDF bearbeiten";
-        pdfEdFrame.setAttribute("allow", "clipboard-write");
-        pdfEdFrame.src = "pdf-editor/index.html?v=" + APP_VERSION;
-        document.body.appendChild(pdfEdFrame);
-        window.addEventListener("message", (e) => {
-          if (e.origin !== location.origin || !pdfEdFrame || e.source !== pdfEdFrame.contentWindow || !e.data) return;
-          const d = e.data;
-          if (d.type === "pdfed-ready") { pdfEdReady = true; pdfEdPost({ type: "pdfed-docs", docs: pdfEdDocs() }); }
-          else if (d.type === "pdfed-close") closePdfEditor();
-          else if (d.type === "pdfed-fetch") pdfEdSendDoc(d.kind === "sr" ? "sr" : "lb");
-          else if (d.type === "pdfed-save" && d.buffer) {
-            const name = String(d.name || "Dokument.pdf").replace(/[\\/]/g, "_");
-            saveFiles([new File([d.buffer], name, { type: "application/pdf" })]);
-          } else if (d.type === "pdfed-state" || d.type === "pdfed-export-result") {
-            if (pdfEdPending) { const p = pdfEdPending; pdfEdPending = null; p(d); }
-          }
-        });
-      } else if (pdfEdReady) pdfEdPost({ type: "pdfed-docs", docs: pdfEdDocs() });
+    async function openPdfEditor() {
+      try { await pdfEdSwitchPromise; } catch (e) {}
+      if (!current) return;
+      const id = current.id;
+      if (pdfEdOwner && pdfEdOwner !== id) {
+        await pdfEdFlush();
+        pdfEdResetIframe();
+      }
+      pdfEdOwner = id;
+      mountPdfEdFrame();
       pdfEdFrame.classList.add("open");
       document.body.classList.add("pdfed-open");
+      const ok = await pdfEdReadyWait();
+      if (ok) {
+        pdfEdPost({ type: "pdfed-docs", docs: pdfEdDocs() });
+        await pdfEdRestoreIfAny(id);
+      }
     }
     function closePdfEditor() {
       if (pdfEdFrame) pdfEdFrame.classList.remove("open");
@@ -5213,7 +5335,25 @@
       return out + ".pdf";
     }
     async function pdfEdExportForDocs(base) {
-      if (!pdfEdFrame || !pdfEdReady) return null;
+      const id = current && current.id;
+      if (id) {
+        await pdfEdFlush();
+        let loaded = false;
+        if (pdfEdFrame && pdfEdReady) {
+          const st = await pdfEdAsk("pdfed-query", 4000);
+          loaded = !!(st && st.loaded && pdfEdOwner === id);
+        }
+        if (!loaded) {
+          const rec = await edGet(id);
+          if (!rec || !rec.pdf || !rec.pdf.size) return null;
+          pdfEdOwner = id;
+          mountPdfEdFrame();
+          if (!(await pdfEdReadyWait())) return null;
+          pdfEdLoadedFor = null;
+          if (!(await pdfEdRestoreIfAny(id))) return null;
+          await new Promise((r) => setTimeout(r, 400));
+        }
+      } else if (!pdfEdFrame || !pdfEdReady) return null;
       const st = await pdfEdAsk("pdfed-query", 4000);
       if (!st || !st.loaded) return null;
       toast("Bearbeitete PDF aus dem Editor wird übernommen…");
@@ -6065,6 +6205,7 @@
     }
     async function buildBackupFile() {
       if (sigSaveTimer) await sigPersist();
+      try { await pdfEdFlush(); } catch (e) {}
       const list = backupAuftraege();
       const stamp = new Date();
       const p2 = (n) => String(n).padStart(2, "0");
@@ -6089,6 +6230,18 @@
         try {
           const sig = await sigDbOp("readonly", (st) => st.get(a.id));
           if (sig && ((sig.ma && sig.ma.length) || (sig.kunde && sig.kunde.length))) item.unterschrift = { ma: sig.ma || [], kunde: sig.kunde || [], maAspect: sig.maAspect || SIG_PAD_ASPECT, kundeAspect: sig.kundeAspect || SIG_PAD_ASPECT, updatedAt: sig.updatedAt || "" };
+        } catch (e) {}
+        try {
+          const ed = await edGet(a.id);
+          if (ed && ed.pdf && ed.pdf.size) {
+            item.editor = {
+              name: ed.name || "Dokument.pdf",
+              pdf: await blobToDataUrl(ed.pdf),
+              objects: ed.objects || [],
+              formValues: ed.formValues || {},
+              updatedAt: ed.updatedAt || ""
+            };
+          }
         } catch (e) {}
         parts.push((i ? "," : "") + JSON.stringify(item));
       }
@@ -6139,6 +6292,27 @@
         await idbMergePhoto(auftragId, f.id, patch);
       }
     }
+    async function mergeBackupEditor(auftragId, ed) {
+      if (!ed || !ed.pdf) return false;
+      let blob = null;
+      try { blob = await dataUrlToBlob(ed.pdf); } catch (e) { return false; }
+      if (!blob || !blob.size) return false;
+      let local = null;
+      try { local = await edGet(auftragId); } catch (e) {}
+      const lt = local && local.pdf && local.pdf.size ? (Date.parse(local.updatedAt || "") || 0) : -1;
+      const it = Date.parse(ed.updatedAt || "") || 0;
+      if (local && local.pdf && local.pdf.size && lt >= it) return false;
+      await edPut({
+        auftragId,
+        name: ed.name || "Dokument.pdf",
+        pdf: blob,
+        objects: Array.isArray(ed.objects) ? ed.objects : [],
+        formValues: (ed.formValues && typeof ed.formValues === "object") ? ed.formValues : {},
+        updatedAt: ed.updatedAt || nowIso()
+      });
+      if (pdfEdOwner === auftragId) { pdfEdLoadedFor = null; }
+      return true;
+    }
     async function mergeBackupSig(auftragId, u) {
       if (!u || !((u.ma && u.ma.length) || (u.kunde && u.kunde.length))) return false;
       let local = null;
@@ -6162,7 +6336,7 @@
         if (choice === "cancel" || choice == null) return null;
         if (choice === "backup") { await backupAllClick(); return null; }
       }
-      const res = { neu: 0, aktualisiert: 0, unveraendert: 0, lokalNeuer: 0, unterschriften: 0 };
+      const res = { neu: 0, aktualisiert: 0, unveraendert: 0, lokalNeuer: 0, unterschriften: 0, editor: 0 };
       let currentReplaced = false;
       toast("Berichte werden geladen…");
       for (const p of plan) {
@@ -6179,6 +6353,7 @@
           res[p.action === "gleich" ? "unveraendert" : "lokalNeuer"]++;
         }
         if (await mergeBackupSig(id, p.it.unterschrift)) res.unterschriften++;
+        if (await mergeBackupEditor(id, p.it.editor)) res.editor++;
       }
       sortReportsNewestFirst();
       persistList();
@@ -6200,7 +6375,7 @@
           if (!res) return;
           const parts = [res.neu + " neu", res.aktualisiert + " aktualisiert", res.unveraendert + " unverändert"];
           if (res.lokalNeuer) parts.push(res.lokalNeuer + " hier neuer (behalten)");
-          await showChoiceDialog("Berichte geladen", escapeHtml(parts.join(", ")) + "." + (res.unterschriften ? "<br>" + res.unterschriften + " Unterschrift(en) übernommen." : "") + "<br>Es wurde nichts gelöscht.", [{ label: "OK", value: "ok", primary: true, id: "bkOk" }]);
+          await showChoiceDialog("Berichte geladen", escapeHtml(parts.join(", ")) + "." + (res.unterschriften ? "<br>" + res.unterschriften + " Unterschrift(en) übernommen." : "") + (res.editor ? "<br>" + res.editor + " Editor-PDF(s) übernommen." : "") + "<br>Es wurde nichts gelöscht.", [{ label: "OK", value: "ok", primary: true, id: "bkOk" }]);
         } else if (looksLikeAuftrag(obj)) {
           await importAuftragFromObject(obj);
         } else toast("Die Datei ist keine Leckortung-Sicherung.", true);
