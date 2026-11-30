@@ -1124,7 +1124,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 38; /* Version 38 */
+    const APP_VERSION = 39; /* Version 39 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -4512,7 +4512,10 @@
        bestehende Daten (localStorage, Foto-DB) bleiben unberührt. Gespeichert werden die Striche als
        Vektor (normierte Koordinaten, 4 Nachkommastellen) – kleiner als ein PNG.
        Nie in einen anderen Auftrag übernommen: Laden/Speichern immer nur über current.id; keine Bibliothek,
-       nicht im JSON-Export/Import, beim Import "als Kopie" (neue id) also leer. */
+       nicht im JSON-Export/Import, beim Import "als Kopie" (neue id) also leer.
+       v39: Eine leere Zeichenfläche darf eine gespeicherte Unterschrift nie überschreiben oder
+       löschen – außer der Nutzer hat explizit „Löschen“ gedrückt. Beim ersten Laden eines Auftrags
+       gilt immer der gespeicherte Stand, auch wenn zwischenzeitlich schon ein Strich im Speicher war. */
     const sigStore = { owner: null, ma: [], kunde: [], maAspect: SIG_PAD_ASPECT, kundeAspect: SIG_PAD_ASPECT };
     let sigTab = "ma";
     let sigLoadPromise = Promise.resolve();
@@ -4541,30 +4544,54 @@
     const sigRound = (strokes) => (strokes || []).map((st) => st.map((p) => [Math.round(p[0] * 1e4) / 1e4, Math.round(p[1] * 1e4) / 1e4]));
     function sigLoadFor(id) {
       sigLoadPromise = sigDbOp("readonly", (st) => st.get(id)).then((rec) => {
-        if (sigStore.owner !== id || !rec) return;
+        if (sigStore.owner !== id) return;
         let changed = false;
-        ["ma", "kunde"].forEach((k) => {
-          if (!sigStore[k].length && Array.isArray(rec[k]) && rec[k].length) { sigStore[k] = rec[k]; changed = true; }
-          const ak = k + "Aspect";
-          if (rec[ak] && rec[ak] > 0.05) sigStore[ak] = rec[ak];
-          else if (!sigStore[ak]) sigStore[ak] = SIG_PAD_ASPECT;
-        });
+        const first = (sigLoadedId !== id);
+        if (rec) {
+          ["ma", "kunde"].forEach((k) => {
+            /* v39: beim ersten Laden des Auftrags gilt der gespeicherte Stand, auch wenn schon ein (z. B. versehentlicher) Strich im Speicher liegt. */
+            if (Array.isArray(rec[k]) && rec[k].length && (first || !sigStore[k].length)) { sigStore[k] = rec[k]; changed = true; }
+            const ak = k + "Aspect";
+            if (rec[ak] && rec[ak] > 0.05) sigStore[ak] = rec[ak];
+            else if (!sigStore[ak]) sigStore[ak] = SIG_PAD_ASPECT;
+          });
+        }
+        sigLoadedId = id;
         if (changed && (view === "unterschrift" || view === "report" || view === "overview")) renderMain();
-      }).catch((e) => console.warn("Unterschriften laden", e));
+      }).catch((e) => {
+        console.warn("Unterschriften laden", e);
+        if (sigStore.owner === id) sigLoadedId = id;
+      });
       return sigLoadPromise;
     }
     let sigSaveTimer = null;
-    function sigPersist() {
+    let sigLoadedId = null; /* v39: Auftrag, dessen Unterschriften fertig aus IndexedDB geladen wurden */
+    function sigPersist(opts) {
       const id = sigStore.owner;
       if (!id) return Promise.resolve();
+      const allowEmpty = !!(opts && opts.allowEmptyDelete);
+      if (sigLoadedId !== id) {
+        /* v39: nicht schreiben/löschen, bevor der gespeicherte Stand geladen ist */
+        return (sigLoadPromise || Promise.resolve()).then(() => {
+          if (sigStore.owner !== id) return;
+          if (sigLoadedId !== id) {
+            if (!(sigStore.ma.length || sigStore.kunde.length)) return;
+            sigLoadedId = id;
+          }
+          return sigPersist(allowEmpty ? { allowEmptyDelete: true } : undefined);
+        }).catch(() => {});
+      }
       clearTimeout(sigSaveTimer);
       sigSaveTimer = null; /* v33: nach dem Speichern zurücksetzen (sonst unnötiges Neuspeichern mit neuem Zeitstempel) */
       const ma = sigRound(sigStore.ma), kunde = sigRound(sigStore.kunde);
       const rec = { auftragId: id, ma, kunde, maAspect: sigStore.maAspect || SIG_PAD_ASPECT, kundeAspect: sigStore.kundeAspect || SIG_PAD_ASPECT, updatedAt: nowIso() };
-      const p = (ma.length || kunde.length)
-        ? sigDbOp("readwrite", (st) => st.put(rec))
-        : sigDbOp("readwrite", (st) => st.delete(id));
-      return p.catch((e) => { console.warn("Unterschrift speichern", e); toast("Unterschrift konnte nicht gespeichert werden.", true); });
+      const fail = (e) => { console.warn("Unterschrift speichern", e); toast("Unterschrift konnte nicht gespeichert werden.", true); };
+      if (ma.length || kunde.length) {
+        return sigDbOp("readwrite", (st) => st.put(rec)).catch(fail);
+      }
+      /* v39: leere Fläche löscht eine vorhandene Unterschrift nur nach explizitem „Löschen“ */
+      if (!allowEmpty) return Promise.resolve();
+      return sigDbOp("readwrite", (st) => st.delete(id)).catch(fail);
     }
     function sigPersistSoon() { clearTimeout(sigSaveTimer); sigSaveTimer = setTimeout(sigPersist, 250); }
     function sigDeleteFor(id) { return sigDbOp("readwrite", (st) => st.delete(id)).catch(() => {}); }
@@ -4576,6 +4603,7 @@
         sigStore.ma = []; sigStore.kunde = [];
         sigStore.maAspect = SIG_PAD_ASPECT; sigStore.kundeAspect = SIG_PAD_ASPECT;
         sigStore.owner = current.id;
+        sigLoadedId = null;
         sigLoadFor(current.id);
       }
     }
@@ -4679,6 +4707,7 @@
     let sigFsUsedNative = false;
     let sigFsLockAspect = null;
     let sigFsLockW = 0, sigFsLockH = 0;
+    let sigFsDidClear = false;
     function sigMeasureAspect(el) {
       if (!el) return SIG_PAD_ASPECT;
       const r = el.getBoundingClientRect();
@@ -4779,6 +4808,7 @@
       o.addEventListener("wheel", stop, { passive: false });
       document.getElementById("sigFsClear").addEventListener("click", () => {
         sigFsStrokes = [];
+        sigFsDidClear = true;
         const c = document.getElementById("sigFsCanvas");
         if (c) sigDrawStrokes(c.getContext("2d"), c, sigFsStrokes);
       });
@@ -4840,6 +4870,7 @@
     }
     async function openSigFullscreen() {
       sigSyncOwner();
+      try { await sigEnsure(); } catch (e) {}
       const o = sigFsEl();
       sigFsOpen = true;
       sigFsLockAspect = null;
@@ -4854,6 +4885,7 @@
       sigFsLockAspect = (sr.width > 8 && sr.height > 8) ? sr.width / sr.height : SIG_PAD_ASPECT;
       const srcA = sigStore[sigTab + "Aspect"] || SIG_PAD_ASPECT;
       sigFsStrokes = sigStore[sigTab].length ? sigMapStrokes(sigStore[sigTab], srcA, sigFsLockAspect) : [];
+      sigFsDidClear = false;
       o.__fit();
       const dest = document.getElementById("sigFsCanvas");
       if (dest && !dest.__bound) { sigBindDraw(dest, () => sigFsStrokes, null); dest.__bound = true; }
@@ -4874,11 +4906,18 @@
       if (accept) {
         sigSyncOwner();
         const srcA = (sigFsLockAspect && sigFsLockAspect > 0.05) ? sigFsLockAspect : sigMeasureAspect(document.getElementById("sigFsCanvas"));
-        sigStore[sigTab] = sigMapStrokes(sigFsStrokes, srcA, SIG_PAD_ASPECT);
-        sigStore[sigTab + "Aspect"] = SIG_PAD_ASPECT;
-        sigPersist();
-        if (view === "unterschrift") renderMain();
-        toast(sigStore[sigTab].length ? "Unterschrift übernommen" : "Unterschrift gelöscht");
+        const mapped = sigMapStrokes(sigFsStrokes, srcA, SIG_PAD_ASPECT);
+        const emptyOk = sigFsDidClear && !mapped.length;
+        const apply = () => {
+          if (sigStore.owner !== (current && current.id)) return;
+          sigStore[sigTab] = mapped;
+          sigStore[sigTab + "Aspect"] = SIG_PAD_ASPECT;
+          sigPersist(emptyOk ? { allowEmptyDelete: true } : undefined);
+          if (view === "unterschrift") renderMain();
+          toast(sigStore[sigTab].length ? "Unterschrift übernommen" : "Unterschrift gelöscht");
+        };
+        if (sigLoadedId !== sigStore.owner) (sigLoadPromise || Promise.resolve()).then(apply);
+        else apply();
       }
       sigFsOpen = false;
       sigFsStrokes = [];
@@ -4893,11 +4932,16 @@
     }
     function sigClearCurrent() {
       sigSyncOwner();
-      sigStore[sigTab] = [];
-      sigStore[sigTab + "Aspect"] = SIG_PAD_ASPECT;
-      sigPersist();
-      if (view === "unterschrift") renderMain();
-      toast("Unterschrift gelöscht");
+      const apply = () => {
+        if (sigStore.owner !== (current && current.id)) return;
+        sigStore[sigTab] = [];
+        sigStore[sigTab + "Aspect"] = SIG_PAD_ASPECT;
+        sigPersist({ allowEmptyDelete: true });
+        if (view === "unterschrift") renderMain();
+        toast("Unterschrift gelöscht");
+      };
+      if (sigLoadedId !== sigStore.owner) (sigLoadPromise || Promise.resolve()).then(apply);
+      else apply();
     }
     function sigSaveClick() {
       sigSyncOwner();
@@ -4988,7 +5032,7 @@
           ${stat("ma", "Unterschrift Monteur")}
           ${stat("kunde", "Unterschrift Kunde")}
           <button type="button" class="btn primary doc-gen" id="btnDocsGen">Dokumente erzeugen (3)</button>
-          <p class="doc-hint">Erzeugt Leckortungsbericht (PDF), Servicereport (PDF) und Notizen (Word). Danach werden die Unterschriften aus dem Speicher gelöscht.</p>
+          <p class="doc-hint">Erzeugt Leckortungsbericht (PDF), Servicereport (PDF) und Notizen (Word). Die Unterschriften bleiben am Auftrag gespeichert.</p>
         </div>`;
     }
     function refreshReportPreview() {
