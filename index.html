@@ -1147,7 +1147,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 41; /* Version 41 */
+    const APP_VERSION = 42; /* Version 42 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1298,7 +1298,7 @@
           { type: "checkbox", id: "maReparaturInstallateur", label: "Reparatur durch Installateur erforderlich" },
           { type: "checkbox", id: "maSanierung", label: "Sanierung erforderlich" },
           { type: "select", id: "maSchadensaufnahme", label: "Schadensaufnahme", default: "durchgeführt", options: ["", "durchgeführt", "teilweise durchgeführt", "erforderlich", "erforderlich, nach Beseitigen der Schadensursache", "nicht erforderlich"] },
-          { type: "select", id: "maTrocknung", label: "Trocknung", default: "nicht erforderlich", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
+          { type: "select", id: "maTrocknung", label: "Trocknung", default: "nicht erforderlich", options: ["", "durchgeführt", "erforderlich", "erforderlich, nach Beseitigen der Schadensursache", "nicht erforderlich"] },
           { type: "select", id: "maSofortmassnahme", label: "Sofortmaßnahme", default: "durchgeführt", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "checkbox", id: "maDetailsTrocknungsangebot", label: "Details siehe Trocknungsangebot (folgt)" },
           { type: "textarea", id: "maSonstiges", label: "sonstiges", placeholder: "Geben Sie hier Ihren Text ein" },
