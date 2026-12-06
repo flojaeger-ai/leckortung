@@ -1147,7 +1147,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 40; /* Version 40 */
+    const APP_VERSION = 41; /* Version 41 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1297,7 +1297,7 @@
           { type: "section", title: "Weitere Maßnahmen" },
           { type: "checkbox", id: "maReparaturInstallateur", label: "Reparatur durch Installateur erforderlich" },
           { type: "checkbox", id: "maSanierung", label: "Sanierung erforderlich" },
-          { type: "select", id: "maSchadensaufnahme", label: "Schadensaufnahme", default: "durchgeführt", options: ["", "durchgeführt", "Schadensaufnahme, teilweise durchgeführt", "erforderlich", "nicht erforderlich"] },
+          { type: "select", id: "maSchadensaufnahme", label: "Schadensaufnahme", default: "durchgeführt", options: ["", "durchgeführt", "teilweise durchgeführt", "erforderlich", "erforderlich, nach Beseitigen der Schadensursache", "nicht erforderlich"] },
           { type: "select", id: "maTrocknung", label: "Trocknung", default: "nicht erforderlich", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "select", id: "maSofortmassnahme", label: "Sofortmaßnahme", default: "durchgeführt", options: ["", "durchgeführt", "erforderlich", "nicht erforderlich"] },
           { type: "checkbox", id: "maDetailsTrocknungsangebot", label: "Details siehe Trocknungsangebot (folgt)" },
@@ -1466,6 +1466,10 @@
         out.values.gwLeckortung = (out.values.gwTrocknung === true);
       } else {
         out.values.gwLeckortung = (out.values.gwLeckortung === true);
+      }
+      /* v41: alter Menüpunkt „Schadensaufnahme, teilweise durchgeführt“ → „teilweise durchgeführt“ */
+      if (out.values.maSchadensaufnahme === "Schadensaufnahme, teilweise durchgeführt") {
+        out.values.maSchadensaufnahme = "teilweise durchgeführt";
       }
       return out;
     }
