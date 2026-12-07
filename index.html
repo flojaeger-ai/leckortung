@@ -1147,7 +1147,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 42; /* Version 42 */
+    const APP_VERSION = 43; /* Version 43 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1525,20 +1525,67 @@
       return auftragId + "::" + photoId;
     }
 
-    async function idbPutPhoto(auftragId, photoId, blob, extra) {
-      const db = await openDb();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(DB_STORE, "readwrite");
-        tx.objectStore(DB_STORE).put(Object.assign({
-          key: photoKey(auftragId, photoId),
-          auftragId, photoId, blob
-        }, extra || {}));
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-      });
+    /* v43: Bilder in IndexedDB als ArrayBuffer speichern (WebKit/Safari kann Blob/File
+       oft nicht ablegen: „Error preparing Blob/File data…“). Beim Lesen wieder als Blob
+       ausgeben. Bestehende Einträge mit Blob bleiben lesbar. */
+    function toBlobSync(data, mime) {
+      if (data == null) return null;
+      const type = mime || "image/jpeg";
+      if (typeof Blob !== "undefined" && data instanceof Blob) return data.size ? data : null;
+      if (data instanceof ArrayBuffer) return data.byteLength ? new Blob([data], { type: type }) : null;
+      if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(data)) {
+        return data.byteLength ? new Blob([data], { type: type }) : null;
+      }
+      return null;
     }
-
-    async function idbGetPhoto(auftragId, photoId) {
+    async function toIdbData(data) {
+      if (data == null) return null;
+      if (data instanceof ArrayBuffer) return data.byteLength ? data : null;
+      if (typeof ArrayBuffer !== "undefined" && ArrayBuffer.isView(data)) {
+        if (!data.byteLength) return null;
+        return data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength);
+      }
+      if (typeof Blob !== "undefined" && data instanceof Blob) {
+        if (!data.size) return null;
+        try { return await data.arrayBuffer(); } catch (e) { return null; }
+      }
+      return null;
+    }
+    function normalizePhotoRec(rec) {
+      if (!rec) return null;
+      const mime = rec.mime || "image/jpeg";
+      rec.blob = toBlobSync(rec.blob, mime);
+      rec.annotatedBlob = toBlobSync(rec.annotatedBlob, mime);
+      return rec;
+    }
+    async function recordForIdbWrite(rec) {
+      const out = Object.assign({}, rec);
+      if (Object.prototype.hasOwnProperty.call(out, "blob")) {
+        const d = await toIdbData(out.blob);
+        if (d) out.blob = d;
+        else delete out.blob;
+      }
+      if (Object.prototype.hasOwnProperty.call(out, "annotatedBlob")) {
+        if (out.annotatedBlob == null) out.annotatedBlob = null;
+        else {
+          const d = await toIdbData(out.annotatedBlob);
+          if (d) out.annotatedBlob = d;
+          else delete out.annotatedBlob;
+        }
+      }
+      return out;
+    }
+    function idbPutRecord(rec) {
+      return openDb().then((db) => new Promise((resolve, reject) => {
+        const tx = db.transaction(DB_STORE, "readwrite");
+        const req = tx.objectStore(DB_STORE).put(rec);
+        const fail = () => reject(req.error || tx.error || new Error("idb-put"));
+        req.onerror = fail;
+        tx.onabort = fail;
+        tx.oncomplete = () => resolve();
+      }));
+    }
+    async function idbGetPhotoRaw(auftragId, photoId) {
       const db = await openDb();
       return new Promise((resolve, reject) => {
         const tx = db.transaction(DB_STORE, "readonly");
@@ -1546,6 +1593,20 @@
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => reject(req.error);
       });
+    }
+
+    async function idbPutPhoto(auftragId, photoId, blob, extra) {
+      const data = await toIdbData(blob);
+      if (!data) throw new Error("idb-put-empty");
+      const rec = Object.assign({
+        key: photoKey(auftragId, photoId),
+        auftragId, photoId, blob: data
+      }, extra || {});
+      await idbPutRecord(rec);
+    }
+
+    async function idbGetPhoto(auftragId, photoId) {
+      return normalizePhotoRec(await idbGetPhotoRaw(auftragId, photoId));
     }
 
     async function idbDeletePhoto(auftragId, photoId) {
@@ -1574,17 +1635,36 @@
     }
 
     async function idbMergePhoto(auftragId, photoId, patch) {
-      const rec = (await idbGetPhoto(auftragId, photoId)) || {
+      const rec = (await idbGetPhotoRaw(auftragId, photoId)) || {
         key: photoKey(auftragId, photoId), auftragId, photoId
       };
-      Object.assign(rec, patch);
-      const db = await openDb();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(DB_STORE, "readwrite");
-        tx.objectStore(DB_STORE).put(rec);
-        tx.oncomplete = () => resolve(rec);
-        tx.onerror = () => reject(tx.error);
+      const next = Object.assign({}, rec);
+      patch = patch || {};
+      Object.keys(patch).forEach((k) => {
+        if (k === "blob" || k === "annotatedBlob") return;
+        next[k] = patch[k];
       });
+      if (Object.prototype.hasOwnProperty.call(patch, "blob")) {
+        const d = await toIdbData(patch.blob);
+        if (d) next.blob = d;
+        /* leeres/unlesbares Original nicht über ein vorhandenes schreiben */
+      }
+      if (Object.prototype.hasOwnProperty.call(patch, "annotatedBlob")) {
+        if (patch.annotatedBlob == null) next.annotatedBlob = null;
+        else {
+          const d = await toIdbData(patch.annotatedBlob);
+          if (d) next.annotatedBlob = d;
+        }
+      }
+      const written = await recordForIdbWrite(next);
+      /* Wenn das Original nicht mehr als ArrayBuffer kopiert werden kann, den
+         vorhandenen Rohwert nur behalten, wenn er schon ein ArrayBuffer ist.
+         Ein unlesbares Blob nicht zurückschreiben — das würde den ganzen Put kippen. */
+      if (rec.blob && !written.blob && rec.blob instanceof ArrayBuffer && rec.blob.byteLength) {
+        written.blob = rec.blob;
+      }
+      await idbPutRecord(written);
+      return normalizePhotoRec(written);
     }
 
     function displayBlob(rec) {
@@ -1592,12 +1672,14 @@
     }
 
     const objectUrls = new Set();
+    let photoImgGen = 0;
     function blobUrl(blob) {
       const u = URL.createObjectURL(blob);
       objectUrls.add(u);
       return u;
     }
     function revokeUrls() {
+      photoImgGen += 1;
       objectUrls.forEach((u) => URL.revokeObjectURL(u));
       objectUrls.clear();
     }
@@ -2291,17 +2373,24 @@
     }
 
     async function fillPhotoImages() {
+      const gen = photoImgGen;
       if (view === "fotos") {
         const thumbs = main.querySelectorAll("[data-thumb]");
         for (const img of thumbs) {
           const rec = await idbGetPhoto(current.id, img.getAttribute("data-thumb"));
-          if (displayBlob(rec)) img.src = blobUrl(displayBlob(rec));
+          if (gen !== photoImgGen) return;
+          const b = displayBlob(rec);
+          if (b) img.src = blobUrl(b);
+          else img.removeAttribute("src");
         }
       } else if (view === "fotodetail" && activePhotoId) {
         const img = document.getElementById("fotoDetailImg");
         if (img) {
           const rec = await idbGetPhoto(current.id, activePhotoId);
-          if (displayBlob(rec)) img.src = blobUrl(displayBlob(rec));
+          if (gen !== photoImgGen) return;
+          const b = displayBlob(rec);
+          if (b) img.src = blobUrl(b);
+          else img.removeAttribute("src");
         }
       }
     }
@@ -5624,6 +5713,7 @@
       open: false,
       photoId: null,
       img: null,
+      imgUrl: null,
       shapes: [],
       history: [],
       historyIndex: -1,
@@ -5958,43 +6048,72 @@
       annotRedraw();
     }
 
+    function annotRevokeImgUrl() {
+      if (annot.imgUrl) {
+        try { URL.revokeObjectURL(annot.imgUrl); } catch (e) {}
+        annot.imgUrl = null;
+      }
+    }
+    async function loadAnnotImage(blob) {
+      const copy = toBlobSync(await toIdbData(blob), (blob && blob.type) || "image/jpeg");
+      if (!copy || !copy.size) throw new Error("empty");
+      annotRevokeImgUrl();
+      const url = URL.createObjectURL(copy);
+      annot.imgUrl = url;
+      const img = new Image();
+      await new Promise((resolve, reject) => {
+        img.onload = resolve;
+        img.onerror = () => reject(new Error("load"));
+        img.src = url;
+      });
+      if (typeof img.decode === "function") {
+        try { await img.decode(); } catch (e) {}
+      }
+      if (!img.naturalWidth) throw new Error("load");
+      return img;
+    }
+
     async function openAnnotEditor() {
       const p = getPhoto(activePhotoId);
       if (!p) return;
-      const rec = await idbGetPhoto(current.id, p.id);
-      if (!rec || !rec.blob) {
+      try {
+        const rec = await idbGetPhoto(current.id, p.id);
+        const orig = rec && rec.blob;
+        const marked = rec && rec.annotatedBlob;
+        const usingOriginal = !!(orig && orig.size);
+        const base = usingOriginal ? orig : marked;
+        if (!base) {
+          toast("Bild konnte nicht geladen werden.", true);
+          return;
+        }
+        annotBuildChrome();
+        const img = await loadAnnotImage(base);
+        annot.open = true;
+        annot.photoId = p.id;
+        annot.img = img;
+        annot.imgW = img.naturalWidth;
+        annot.imgH = img.naturalHeight;
+        /* Original vorhanden: Vektoren liegen auf dem Original. Nur bearbeitetes Bild:
+           Markierungen sind schon eingerechnet, nicht noch einmal auflegen. */
+        annot.shapes = usingOriginal ? JSON.parse(JSON.stringify(p.annotations || [])) : [];
+        annot.history = [JSON.parse(JSON.stringify(annot.shapes))];
+        annot.historyIndex = 0;
+        annot.draft = null;
+        annot.drawing = false;
+        annot.dirty = false;
+        annot.tool = "freehand";
+        annot.color = "rot";
+        annot.width = "mid";
+        const el = document.getElementById("annotEditor");
+        el.hidden = false;
+        el.classList.add("open");
+        document.body.style.overflow = "hidden";
+        annotUpdateButtons();
+        requestAnimationFrame(() => { annotLayout(); annotLayout(); });
+      } catch (err) {
+        annotRevokeImgUrl();
         toast("Bild konnte nicht geladen werden.", true);
-        return;
       }
-      annotBuildChrome();
-      const img = new Image();
-      const url = URL.createObjectURL(rec.blob);
-      await new Promise((resolve, reject) => {
-        img.onload = resolve;
-        img.onerror = reject;
-        img.src = url;
-      });
-      URL.revokeObjectURL(url);
-      annot.open = true;
-      annot.photoId = p.id;
-      annot.img = img;
-      annot.imgW = img.naturalWidth;
-      annot.imgH = img.naturalHeight;
-      annot.shapes = JSON.parse(JSON.stringify(p.annotations || []));
-      annot.history = [JSON.parse(JSON.stringify(annot.shapes))];
-      annot.historyIndex = 0;
-      annot.draft = null;
-      annot.drawing = false;
-      annot.dirty = false;
-      annot.tool = "freehand";
-      annot.color = "rot";
-      annot.width = "mid";
-      const el = document.getElementById("annotEditor");
-      el.hidden = false;
-      el.classList.add("open");
-      document.body.style.overflow = "hidden";
-      annotUpdateButtons();
-      requestAnimationFrame(() => { annotLayout(); annotLayout(); });
     }
 
     async function flattenAnnotatedJpeg(img, shapes) {
@@ -6035,6 +6154,7 @@
       annot.open = false;
       annot.img = null;
       annot.shapes = [];
+      annotRevokeImgUrl();
       document.getElementById("annotEditor").classList.remove("open");
       document.getElementById("annotEditor").hidden = true;
       document.body.style.overflow = "";
@@ -6047,6 +6167,12 @@
       const p = getPhoto(activePhotoId);
       if (!p) return;
       if (!confirm("Markierungen entfernen und das Originalbild wiederherstellen?")) return;
+      const rec = await idbGetPhoto(current.id, p.id);
+      const orig = rec && rec.blob;
+      if (!orig || !orig.size) {
+        toast("Das Originalbild ist nicht mehr gespeichert. Das aktuelle Bild bleibt stehen.", true);
+        return;
+      }
       p.annotations = [];
       p.annotated = false;
       persistCurrent();
