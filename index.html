@@ -603,6 +603,7 @@
     .drawer-head-r { display: flex; gap: 4px; }
     .drawer-head h2 { flex: 1; margin-left: 10px; }
     .auf-filter { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px max(14px, var(--sal)); background: #f4f7fa; border-bottom: 1px solid var(--line); }
+    .auf-filter[hidden] { display: none !important; }
     .auf-filter select, .auf-filter input[type=search] { min-height: 40px; border: 1px solid var(--line); border-radius: 8px; padding: 0 10px; font: inherit; font-size: 15px; background: #fff; }
     .auf-filter select { flex: 0 1 240px; }
     .auf-filter input[type=search] { flex: 1 1 220px; min-width: 0; }
@@ -1115,7 +1116,8 @@
         </button>
       </div>
     </div>
-    <div class="auf-filter">
+    <!-- v47: Kategorie, Suchfeld und Häkchen-Zeile ausgeblendet (hidden). Code bleibt. Es werden immer alle Aufträge angezeigt. -->
+    <div class="auf-filter" hidden>
       <select id="aufKat" aria-label="Kategorie"></select>
       <input type="search" id="aufSuche" placeholder="Suchen" aria-label="Suchen" autocomplete="off" />
       <div class="auf-checks" role="group" aria-label="Suchen in">
@@ -1163,7 +1165,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 46; /* Version 46 */
+    const APP_VERSION = 47; /* Version 47 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -3054,6 +3056,8 @@
     }
     function aufArt(r) { return String((r.meta && r.meta.auftragsart) || "").trim(); }
     function aufMatches(r) {
+      /* v47: Filterleiste ausgeblendet – Suche und Kategorie schränken die Liste nicht mehr ein. */
+      return true;
       const m = r.meta || {};
       if (aufState.kat === "neu" && !r.neu) return false;
       if (aufState.kat === "offen" && r.status === "abgeschlossen") return false;
@@ -3105,6 +3109,11 @@
     function renderReportList() {
       const box = document.getElementById("reportList");
       const version = '<div class="app-version">Version ' + APP_VERSION + '</div>';
+      /* v47: alten Such-/Kategoriezustand verwerfen, damit garantiert alle Aufträge erscheinen. Sortierrichtung (asc) bleibt. */
+      aufState.kat = "alle";
+      aufState.q = "";
+      aufState.name = aufState.nr = aufState.adresse = false;
+      aufState.alle = true;
       renderAufFilter();
       const all = reports.slice();
       const list = all.filter(aufMatches);
@@ -3114,8 +3123,7 @@
         return d || String((a.meta || {}).auftragsNr || "").localeCompare(String((b.meta || {}).auftragsNr || ""));
       });
       const n = list.length;
-      document.getElementById("aufCount").textContent = (n === 1 ? "1 Eintrag gefunden" : n + " Einträge gefunden")
-        + ", Sortiert nach Startdatum (" + (aufState.asc ? "A-Z" : "Z-A") + ")";
+      document.getElementById("aufCount").textContent = (n === 1 ? "1 Auftrag" : n + " Aufträge");
       if (!all.length) {
         box.innerHTML = '<div class="empty-list">Noch keine Aufträge. Tippen Sie auf „Neuer Auftrag“ oder holen Sie Aufträge über das Sync-Symbol oben rechts.</div>' + version;
         return;
