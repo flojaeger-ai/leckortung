@@ -534,6 +534,15 @@
     }
     .drawer-head h2 { margin: 0; font-size: 17px; font-weight: 650; }
     .drawer-actions { display: flex; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+    /* v46: untere Leiste der Auftragsliste – nur Neuer Auftrag, Alle Berichte sichern, Berichte laden.
+       Die übrigen Buttons bleiben im HTML und sind per hidden ausgeblendet. */
+    .drawer-actions.drawer-actions-compact {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .drawer-actions.drawer-actions-compact #btnNew { grid-column: 1 / -1; }
+    .drawer-actions [hidden] { display: none !important; }
     .btn {
       appearance: none; border: 1px solid var(--line); background: #fff; color: var(--text);
       border-radius: 8px; padding: 10px 12px; font-size: 13.5px; font-weight: 600; cursor: pointer;
@@ -1118,15 +1127,17 @@
     </div>
     <button type="button" class="auf-count" id="aufCount" title="Sortierung umkehren"></button>
     <div class="report-list" id="reportList"></div>
-    <div class="drawer-actions">
+    <div class="drawer-actions drawer-actions-compact">
       <button class="btn primary" id="btnNew">Neuer Auftrag</button>
-      <button class="btn btn-ico" id="btnOpenAuftrag" title="Auftrag aus Datei öffnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg> 📂 Öffnen</button>
-      <button class="btn" id="btnExport">JSON exportieren</button>
+      <!-- v46: Server-Integration vorerst ausgeblendet (hidden). Code und Listener bleiben. -->
+      <button class="btn btn-ico" id="btnOpenAuftrag" hidden title="Auftrag aus Datei öffnen"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z"/></svg> 📂 Öffnen</button>
+      <button class="btn" id="btnExport" hidden>JSON exportieren</button>
       <button class="btn" id="btnBackupAll" title="Alle Aufträge mit Fotos und Unterschriften als eine Sicherungsdatei speichern (z. B. iCloud Drive / Google Drive)">Alle Berichte sichern</button>
       <button class="btn" id="btnBackupLoad" title="Sicherungsdatei laden und mit den Berichten auf diesem Gerät abgleichen">Berichte laden</button>
-      <button class="btn btn-quiet" id="btnExportEasyTec" title="Fotoreihenfolge, Kommentare, Druck und Markierungen als JSON (ohne Bilder) für die Übergabe an EasyTec">Export für EasyTec</button>
-      <button class="btn primary" id="btnDocs" title="Leckortungsbericht (PDF), Servicereport (PDF) und Notizen (Word) erzeugen">Dokumente erzeugen (3)</button>
-      <button class="btn" id="btnPrint">Leckortungsbericht (PDF)</button>
+      <button class="btn btn-quiet" id="btnExportEasyTec" hidden title="Fotoreihenfolge, Kommentare, Druck und Markierungen als JSON (ohne Bilder) für die Übergabe an EasyTec">Export für EasyTec</button>
+      <!-- v46: im einzelnen Bericht unter Report → Dokumente erzeugen weiterhin erreichbar -->
+      <button class="btn primary" id="btnDocs" hidden title="Leckortungsbericht (PDF), Servicereport (PDF) und Notizen (Word) erzeugen">Dokumente erzeugen (3)</button>
+      <button class="btn" id="btnPrint" hidden>Leckortungsbericht (PDF)</button>
     </div>
     <input class="hidden-file" id="icloudFileInput" type="file" accept=".json,application/json" />
     <input class="hidden-file" id="backupFileInput" type="file" accept=".json,application/json" />
@@ -1152,7 +1163,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 45; /* Version 45 */
+    const APP_VERSION = 46; /* Version 46 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
