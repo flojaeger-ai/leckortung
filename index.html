@@ -1248,7 +1248,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 53; /* Version 53 */
+    const APP_VERSION = 54; /* Version 54 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -2767,6 +2767,8 @@
     }
     function fotoHoverShow(thumb) {
       if (!fotoHoverAllowed() || fotoDrag || !thumb.getAttribute("src")) return;
+      /* v54: In der Kachelansicht keine Hover-Vorschau (nur in der Liste) */
+      if (fotoAnsicht === "kacheln") return;
       if (!fotoHoverEl) {
         fotoHoverEl = document.createElement("div");
         fotoHoverEl.className = "foto-hover-preview";
