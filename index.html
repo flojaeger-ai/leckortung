@@ -1201,7 +1201,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 48; /* Version 48 */
+    const APP_VERSION = 49; /* Version 49 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -6889,14 +6889,19 @@
       { id: "tb-start-notiz-1", title: "Raum-Wandtrocknung erforderlich", text: "Raum-Wandtrocknung erforderlich", group: "notiz" },
       { id: "tb-start-notiz-2", title: "Estrich-Dämmschichttrocknung erforderlich", text: "Estrich-Dämmschichttrocknung erforderlich", group: "notiz" },
       { id: "tb-start-foto-1", title: "Feuchtemesswert der Wand im betroffenen Bereich", text: "Feuchtemesswert der Wand im betroffenen Bereich", group: "fotos" },
-      { id: "tb-start-foto-2", title: "Referenz-Feuchtemesswert der Wand im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Wand im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-2", title: "Referenz-Feuchtemesswert der Wand im trockenen Bereich", text: "Referenz-Feuchtemesswert der Wand im trockenen Bereich", group: "fotos" },
       { id: "tb-start-foto-3", title: "Feuchtemesswert der Decke im betroffenen Bereich", text: "Feuchtemesswert der Decke im betroffenen Bereich", group: "fotos" },
-      { id: "tb-start-foto-4", title: "Referenz-Feuchtemesswert der Decke im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Decke im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-4", title: "Referenz-Feuchtemesswert der Decke im trockenen Bereich", text: "Referenz-Feuchtemesswert der Decke im trockenen Bereich", group: "fotos" },
       { id: "tb-start-foto-5", title: "Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", text: "Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", group: "fotos" },
-      { id: "tb-start-foto-6", title: "Referenz-Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", group: "fotos" }
+      { id: "tb-start-foto-6", title: "Referenz-Feuchtemesswert der Estrichoberfläche im trockenen Bereich", text: "Referenz-Feuchtemesswert der Estrichoberfläche im trockenen Bereich", group: "fotos" }
     ];
+    const TB_STARTER_FIXES = {
+      "tb-start-foto-2": { old: "Referenz-Feuchtemesswert der Wand im betroffenen Bereich", neu: "Referenz-Feuchtemesswert der Wand im trockenen Bereich" },
+      "tb-start-foto-4": { old: "Referenz-Feuchtemesswert der Decke im betroffenen Bereich", neu: "Referenz-Feuchtemesswert der Decke im trockenen Bereich" },
+      "tb-start-foto-6": { old: "Referenz-Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", neu: "Referenz-Feuchtemesswert der Estrichoberfläche im trockenen Bereich" }
+    };
     const TB_STARTERS_ADDED_KEY = "leckortung.textbausteine.starter";
-    const TB_STARTERS_VERSION = "flo-2";
+    const TB_STARTERS_VERSION = "flo-3";
     /* Lange Freitextfelder mit Button „Textbaustein“ → bevorzugte Gruppe */
     const TB_FIELDS = {
       photoComment: "fotos",
@@ -6931,6 +6936,17 @@
       try { added = localStorage.getItem(TB_STARTERS_ADDED_KEY) || ""; } catch (e) {}
       if (added !== TB_STARTERS_VERSION) {
         TB_STARTERS.forEach((s) => { if (!list.some((x) => x.id === s.id)) list.push(tbNorm(Object.assign({ uses: 0, lastUsed: "", updatedAt: nowIso() }, s))); });
+        /* v49: Referenz-Bausteine aus v48 („im betroffenen Bereich“) auf „im trockenen Bereich“ umstellen,
+           aber nur wenn Flo sie nicht selbst bearbeitet hat. */
+        Object.keys(TB_STARTER_FIXES).forEach((id) => {
+          const it = list.find((x) => x.id === id);
+          const fix = TB_STARTER_FIXES[id];
+          if (!it) return;
+          let changed = false;
+          if (it.title === fix.old) { it.title = fix.neu; changed = true; }
+          if (it.text === fix.old) { it.text = fix.neu; changed = true; }
+          if (changed) it.updatedAt = nowIso();
+        });
         try { localStorage.setItem(TB_KEY, JSON.stringify(list)); localStorage.setItem(TB_STARTERS_ADDED_KEY, TB_STARTERS_VERSION); localStorage.setItem(TB_SEED_KEY, "1"); } catch (e) {}
       }
       return list;
