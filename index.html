@@ -1096,9 +1096,15 @@
     .ta-head .tb-btn { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.7); color: #fff; min-height: 44px; }
     .tb-overlay { position: fixed; inset: 0; z-index: 1500; background: rgba(16,24,40,.38); display: none; }
     .tb-overlay.open { display: block; }
-    .tb-sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 52vh; height: 52dvh; max-height: 640px; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.22); display: flex; flex-direction: column; transform: translateY(100%); transition: transform .22s ease; padding-bottom: var(--sab); }
+    /* v50: Standard ca. 90 % der sichtbaren Höhe (kleiner Streifen oben zum Schließen), Griff zum Hoch-/Runterziehen */
+    .tb-sheet { position: absolute; left: 0; right: 0; bottom: 0; margin: 0 auto; width: 100%; max-width: 760px; height: 90vh; height: 90dvh; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.22); display: flex; flex-direction: column; transform: translateY(100%); transition: transform .22s ease, height .2s ease; padding-bottom: var(--sab); }
+    .tb-sheet.tb-dragging { transition: none; }
+    .tb-sheet.tb-full { border-radius: 0; }
+    .tb-grip { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; height: 28px; cursor: grab; touch-action: none; -webkit-user-select: none; user-select: none; }
+    .tb-grip span { display: block; width: 48px; height: 6px; border-radius: 3px; background: #c3cad3; }
+    .tb-grip:active { cursor: grabbing; }
     .tb-overlay.open .tb-sheet { transform: none; }
-    .tb-sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 16px; }
+    .tb-sheet-head { display: flex; align-items: center; gap: 8px; padding: 0 8px 6px 16px; }
     .tb-sheet-head h3 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; }
     .tb-x { width: 44px; height: 44px; border: 0; border-radius: 10px; background: #f0f3f6; font-size: 26px; line-height: 1; color: var(--text); cursor: pointer; }
     .tb-search { margin: 0 16px 8px; min-height: 46px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 16px; }
@@ -1201,7 +1207,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 49; /* Version 49 */
+    const APP_VERSION = 50; /* Version 50 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -7017,6 +7023,77 @@
       if (it) { it.uses = (it.uses || 0) + 1; it.lastUsed = nowIso(); tbSave(list); }
     }
 
+    /* v50: Höhe des Textbaustein-Blatts: "normal" ≈ 90 % der sichtbaren Höhe, "full" = volle sichtbare Höhe.
+       Bezugsgröße ist visualViewport (Tastatur auf Android/iOS verkleinert ihn), das Overlay wird darauf gelegt. */
+    let tbSize = "normal";
+    const TB_NORMAL_RATIO = 0.9;
+    function tbViewport() {
+      const vv = window.visualViewport;
+      if (vv) return { top: vv.offsetTop || 0, height: vv.height };
+      return { top: 0, height: window.innerHeight };
+    }
+    function tbLayout(customPx) {
+      const o = document.getElementById("tbOverlay");
+      if (!o) return;
+      const sheet = o.querySelector(".tb-sheet");
+      const vp = tbViewport();
+      o.style.top = vp.top + "px";
+      o.style.bottom = "auto";
+      o.style.height = vp.height + "px";
+      let h;
+      if (typeof customPx === "number") h = customPx;
+      else if (tbSize === "full") h = vp.height;
+      else h = Math.round(vp.height * TB_NORMAL_RATIO);
+      h = Math.max(160, Math.min(vp.height, h));
+      sheet.style.height = h + "px";
+      sheet.classList.toggle("tb-full", h >= vp.height - 2);
+    }
+    function tbSetSize(size) {
+      tbSize = size === "full" ? "full" : "normal";
+      tbLayout();
+    }
+    function tbBindGrip(grip, sheet) {
+      if (!grip || grip.dataset.bound) return;
+      grip.dataset.bound = "1";
+      let startY = 0, startH = 0, moved = false, active = false, pid = null;
+      const down = (e) => {
+        if (e.button != null && e.button !== 0) return;
+        active = true; moved = false; pid = e.pointerId;
+        startY = e.clientY;
+        startH = sheet.getBoundingClientRect().height;
+        sheet.classList.add("tb-dragging");
+        try { grip.setPointerCapture(e.pointerId); } catch (err) {}
+        e.preventDefault();
+      };
+      const move = (e) => {
+        if (!active || (pid != null && e.pointerId !== pid)) return;
+        const dy = e.clientY - startY;
+        if (Math.abs(dy) > 6) moved = true;
+        if (moved) tbLayout(startH - dy);
+        e.preventDefault();
+      };
+      const up = (e) => {
+        if (!active || (pid != null && e.pointerId !== pid)) return;
+        active = false;
+        sheet.classList.remove("tb-dragging");
+        const vp = tbViewport();
+        if (!moved) { tbSetSize(tbSize === "full" ? "normal" : "full"); return; }
+        const h = sheet.getBoundingClientRect().height;
+        const dy = e.clientY - startY;
+        /* weit nach unten gezogen → schließen */
+        if (dy > 0 && h < vp.height * 0.55) { tbClose(); tbSize = "normal"; tbLayout(); return; }
+        /* näher an voll oder an 90 % einrasten */
+        const normalH = vp.height * TB_NORMAL_RATIO;
+        tbSetSize(Math.abs(h - vp.height) < Math.abs(h - normalH) ? "full" : "normal");
+      };
+      grip.addEventListener("pointerdown", down);
+      grip.addEventListener("pointermove", move);
+      grip.addEventListener("pointerup", up);
+      grip.addEventListener("pointercancel", up);
+      grip.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); tbSetSize(tbSize === "full" ? "normal" : "full"); }
+      });
+    }
     function tbOverlayEl() {
       let o = document.getElementById("tbOverlay");
       if (o) return o;
@@ -7024,20 +7101,16 @@
       o.id = "tbOverlay";
       o.className = "tb-overlay";
       o.innerHTML = `<div class="tb-sheet" role="dialog" aria-modal="true" aria-labelledby="tbTitle">
+        <div class="tb-grip" id="tbGrip" role="button" tabindex="0" aria-label="Größe ändern: hochziehen für volle Höhe, runterziehen zum Verkleinern oder Schließen" title="Hochziehen: volle Höhe · Runterziehen: verkleinern / schließen"><span></span></div>
         <div class="tb-sheet-head"><h3 id="tbTitle">Textbausteine</h3><button type="button" class="tb-x" id="tbClose" aria-label="Schließen">×</button></div>
         <div id="tbBody" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
       </div>`;
       document.body.appendChild(o);
       o.addEventListener("click", (e) => { if (e.target === o) tbClose(); });
       o.querySelector("#tbClose").addEventListener("click", tbClose);
-      const fit = () => {
-        const vv = window.visualViewport;
-        const sheet = o.querySelector(".tb-sheet");
-        if (!vv) { sheet.style.bottom = "0px"; return; }
-        const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
-        sheet.style.bottom = kb + "px";
-      };
+      const fit = () => tbLayout();
       o.__fit = fit;
+      tbBindGrip(o.querySelector("#tbGrip"), o.querySelector(".tb-sheet"));
       if (window.visualViewport) { window.visualViewport.addEventListener("resize", fit); window.visualViewport.addEventListener("scroll", fit); }
       return o;
     }
@@ -7051,6 +7124,7 @@
       tbPrefGroup = TB_FIELDS[ta.id] || (ta.id === "taBig" && taTarget && TB_FIELDS[taTarget.id]) || "allgemein";
       tbTab = tbPrefGroup === "allgemein" ? "alle" : tbPrefGroup;
       tbMode = "list"; tbQuery = ""; tbEditId = null; tbDeleteId = null;
+      tbSize = "normal";
       const o = tbOverlayEl();
       tbRender();
       o.classList.add("open");
