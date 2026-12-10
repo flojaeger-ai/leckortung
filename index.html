@@ -1087,6 +1087,42 @@
     @media print { .ta-exp, .ta-overlay { display: none !important; } }
       .pdfed-frame { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; z-index: 500; display: none; }
     .pdfed-frame.open { display: block; }
+
+    /* Version 48: Textbausteine */
+    .tb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; }
+    .tb-head > .lbl, .tb-head > .fg-cap { flex: 1; min-width: 0; }
+    .tb-btn { appearance: none; flex: 0 0 auto; min-height: 40px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--blue); background: #fff; color: var(--blue); font: inherit; font-size: 14px; font-weight: 650; cursor: pointer; touch-action: manipulation; }
+    .tb-btn:active { background: var(--blue-light, #e8f0fa); }
+    .ta-head .tb-btn { background: rgba(255,255,255,.16); border-color: rgba(255,255,255,.7); color: #fff; min-height: 44px; }
+    .tb-overlay { position: fixed; inset: 0; z-index: 1500; background: rgba(16,24,40,.38); display: none; }
+    .tb-overlay.open { display: block; }
+    .tb-sheet { position: absolute; left: 0; right: 0; bottom: 0; height: 52vh; height: 52dvh; max-height: 640px; background: #fff; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 30px rgba(0,0,0,.22); display: flex; flex-direction: column; transform: translateY(100%); transition: transform .22s ease; padding-bottom: var(--sab); }
+    .tb-overlay.open .tb-sheet { transform: none; }
+    .tb-sheet-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 6px 16px; }
+    .tb-sheet-head h3 { flex: 1; margin: 0; font-size: 17px; font-weight: 700; }
+    .tb-x { width: 44px; height: 44px; border: 0; border-radius: 10px; background: #f0f3f6; font-size: 26px; line-height: 1; color: var(--text); cursor: pointer; }
+    .tb-search { margin: 0 16px 8px; min-height: 46px; border: 1px solid var(--line); border-radius: 10px; padding: 0 12px; font: inherit; font-size: 16px; }
+    .tb-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 16px 8px; }
+    .tb-tab { flex: 0 0 auto; min-height: 40px; padding: 6px 14px; border-radius: 999px; border: 1px solid var(--line); background: #fff; font: inherit; font-size: 14px; font-weight: 600; color: var(--text); cursor: pointer; }
+    .tb-tab.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+    .tb-list { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; border-top: 1px solid var(--line); }
+    .tb-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 52px; padding: 8px 16px; border: 0; border-bottom: 1px solid var(--line); background: #fff; text-align: left; font: inherit; font-size: 16px; color: var(--text); cursor: pointer; touch-action: manipulation; }
+    .tb-item .tb-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .tb-item .tb-grp { flex: 0 0 auto; font-size: 12px; color: var(--muted); }
+    .tb-empty { padding: 18px 16px; color: var(--muted); font-size: 15px; }
+    .tb-manage-row { display: flex; align-items: center; gap: 6px; min-height: 56px; padding: 6px 8px 6px 16px; border-bottom: 1px solid var(--line); }
+    .tb-manage-row .tb-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .tb-mini { min-height: 44px; min-width: 44px; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--line); background: #fff; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+    .tb-mini.danger { color: var(--danger); border-color: #f0c9c5; }
+    .tb-foot { display: flex; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--line); }
+    .tb-foot .btn { flex: 1; min-height: 46px; }
+    .tb-form { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 16px 12px; display: flex; flex-direction: column; gap: 6px; }
+    .tb-form label { font-size: 14px; font-weight: 700; color: var(--label); margin-top: 6px; }
+    .tb-form input, .tb-form select, .tb-form textarea { width: 100%; min-height: 46px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; font: inherit; font-size: 16px; background: #fff; box-sizing: border-box; }
+    .tb-form textarea { min-height: 120px; resize: vertical; }
+    .tb-confirm { margin: 8px 16px; padding: 12px; border-radius: 10px; background: #fdf6f5; border: 1px solid #f0c9c5; }
+    .tb-confirm p { margin: 0 0 10px; font-size: 15px; }
+    .tb-confirm .row2 { display: flex; gap: 8px; justify-content: flex-end; }
   </style>
 </head>
 <body>
@@ -1165,7 +1201,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 47; /* Version 47 */
+    const APP_VERSION = 48; /* Version 48 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -6592,7 +6628,10 @@
         } catch (e) {}
         parts.push((i ? "," : "") + JSON.stringify(item));
       }
-      parts.push("]}");
+      parts.push("]");
+      /* v48: Textbausteine optional mitsichern (formatVersion bleibt 1) */
+      parts.push(',"textbausteine":' + JSON.stringify(tbLoad()));
+      parts.push("}");
       const file = new File(parts, name, { type: "application/json" });
       return { file, anzahl: list.length, fotos };
     }
@@ -6702,6 +6741,8 @@
         if (await mergeBackupSig(id, p.it.unterschrift)) res.unterschriften++;
         if (await mergeBackupEditor(id, p.it.editor)) res.editor++;
       }
+      /* v48: Textbausteine aus der Sicherung übernehmen (nach id zusammenführen, nichts löschen) */
+      res.textbausteine = tbMergeBackup(obj.textbausteine);
       sortReportsNewestFirst();
       persistList();
       if (currentReplaced) {
@@ -6722,7 +6763,7 @@
           if (!res) return;
           const parts = [res.neu + " neu", res.aktualisiert + " aktualisiert", res.unveraendert + " unverändert"];
           if (res.lokalNeuer) parts.push(res.lokalNeuer + " hier neuer (behalten)");
-          await showChoiceDialog("Berichte geladen", escapeHtml(parts.join(", ")) + "." + (res.unterschriften ? "<br>" + res.unterschriften + " Unterschrift(en) übernommen." : "") + (res.editor ? "<br>" + res.editor + " Editor-PDF(s) übernommen." : "") + "<br>Es wurde nichts gelöscht.", [{ label: "OK", value: "ok", primary: true, id: "bkOk" }]);
+          await showChoiceDialog("Berichte geladen", escapeHtml(parts.join(", ")) + "." + (res.unterschriften ? "<br>" + res.unterschriften + " Unterschrift(en) übernommen." : "") + (res.editor ? "<br>" + res.editor + " Editor-PDF(s) übernommen." : "") + (res.textbausteine ? "<br>" + res.textbausteine + " Textbaustein(e) übernommen." : "") + "<br>Es wurde nichts gelöscht.", [{ label: "OK", value: "ok", primary: true, id: "bkOk" }]);
         } else if (looksLikeAuftrag(obj)) {
           await importAuftragFromObject(obj);
         } else toast("Die Datei ist keine Leckortung-Sicherung.", true);
@@ -6838,6 +6879,343 @@
     }).observe(document.body, { childList: true, subtree: true });
     enhanceTextareas(document.body);
 
+
+    /* ================= Version 48: Textbausteine ================= */
+    const TB_KEY = "leckortung.textbausteine";
+    const TB_SEED_KEY = "leckortung.textbausteine.seeded";
+    const TB_GROUPS = [["notiz", "Notiz"], ["fotos", "Fotos"], ["befund", "Befund"], ["ursache", "Ursache"], ["allgemein", "Allgemein"]];
+    /* Start-Bausteine von Flo (Titel = Text, wörtlich). Weitere können folgen; eigene bleiben erhalten. */
+    const TB_STARTERS = [
+      { id: "tb-start-notiz-1", title: "Raum-Wandtrocknung erforderlich", text: "Raum-Wandtrocknung erforderlich", group: "notiz" },
+      { id: "tb-start-notiz-2", title: "Estrich-Dämmschichttrocknung erforderlich", text: "Estrich-Dämmschichttrocknung erforderlich", group: "notiz" },
+      { id: "tb-start-foto-1", title: "Feuchtemesswert der Wand im betroffenen Bereich", text: "Feuchtemesswert der Wand im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-2", title: "Referenz-Feuchtemesswert der Wand im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Wand im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-3", title: "Feuchtemesswert der Decke im betroffenen Bereich", text: "Feuchtemesswert der Decke im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-4", title: "Referenz-Feuchtemesswert der Decke im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Decke im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-5", title: "Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", text: "Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", group: "fotos" },
+      { id: "tb-start-foto-6", title: "Referenz-Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", text: "Referenz-Feuchtemesswert der Estrichoberfläche im betroffenen Bereich", group: "fotos" }
+    ];
+    const TB_STARTERS_ADDED_KEY = "leckortung.textbausteine.starter";
+    const TB_STARTERS_VERSION = "flo-2";
+    /* Lange Freitextfelder mit Button „Textbaustein“ → bevorzugte Gruppe */
+    const TB_FIELDS = {
+      photoComment: "fotos",
+      "f-schadensbild": "befund",
+      "f-schadensursache": "ursache",
+      "f-allgemeineInformationen": "allgemein",
+      "f-durchgefuehrteArbeiten": "allgemein",
+      "f-besondereEmpfehlungen": "allgemein",
+      "f-hinweispflicht": "allgemein",
+      "f-maSonstiges": "allgemein",
+      "mit-notiz": "notiz"
+    };
+    function tbGroupLabel(g) { const f = TB_GROUPS.find((x) => x[0] === g); return f ? f[1] : "Allgemein"; }
+    function tbNorm(x) {
+      if (!x || typeof x !== "object") return null;
+      const id = String(x.id || "").trim();
+      const title = String(x.title == null ? "" : x.title).trim();
+      const text = String(x.text == null ? "" : x.text);
+      if (!id || (!title && !text.trim())) return null;
+      let group = String(x.group || "allgemein");
+      if (!TB_GROUPS.some((g) => g[0] === group)) group = "allgemein";
+      return { id, title: title || text.trim().split("\n")[0].slice(0, 60), text, group,
+        uses: Math.max(0, Number(x.uses) || 0), lastUsed: String(x.lastUsed || ""), updatedAt: String(x.updatedAt || "") };
+    }
+    function tbLoad() {
+      let list = null;
+      try { const raw = localStorage.getItem(TB_KEY); if (raw != null) list = JSON.parse(raw); } catch (e) { list = []; }
+      if (!Array.isArray(list)) list = [];
+      list = list.map(tbNorm).filter(Boolean);
+      /* Start-Bausteine einmalig ergänzen (nach id). Später gelöschte kommen nicht zurück. */
+      let added = "";
+      try { added = localStorage.getItem(TB_STARTERS_ADDED_KEY) || ""; } catch (e) {}
+      if (added !== TB_STARTERS_VERSION) {
+        TB_STARTERS.forEach((s) => { if (!list.some((x) => x.id === s.id)) list.push(tbNorm(Object.assign({ uses: 0, lastUsed: "", updatedAt: nowIso() }, s))); });
+        try { localStorage.setItem(TB_KEY, JSON.stringify(list)); localStorage.setItem(TB_STARTERS_ADDED_KEY, TB_STARTERS_VERSION); localStorage.setItem(TB_SEED_KEY, "1"); } catch (e) {}
+      }
+      return list;
+    }
+    function tbSave(list) {
+      try { localStorage.setItem(TB_KEY, JSON.stringify(list)); localStorage.setItem(TB_SEED_KEY, "1"); return true; }
+      catch (e) { toast("Textbausteine konnten nicht gespeichert werden.", true); return false; }
+    }
+    function tbTime(s) { const t = Date.parse(s || ""); return isNaN(t) ? 0 : t; }
+    /* Zuletzt bzw. am häufigsten verwendet zuerst */
+    function tbSort(list) {
+      return list.map((x, i) => [x, i]).sort((A, B) => {
+        const a = A[0], b = B[0];
+        return (tbTime(b.lastUsed) - tbTime(a.lastUsed)) || ((b.uses || 0) - (a.uses || 0)) || (A[1] - B[1]);
+      }).map((p) => p[0]);
+    }
+    function tbMergeBackup(incoming) {
+      if (!Array.isArray(incoming)) return 0;
+      const local = tbLoad();
+      const byId = new Map(local.map((x) => [x.id, x]));
+      let added = 0, updated = 0;
+      incoming.map(tbNorm).filter(Boolean).forEach((inc) => {
+        const cur = byId.get(inc.id);
+        if (!cur) { byId.set(inc.id, inc); added++; return; }
+        const next = tbTime(inc.updatedAt) > tbTime(cur.updatedAt) ? Object.assign({}, inc) : Object.assign({}, cur);
+        next.uses = Math.max(cur.uses || 0, inc.uses || 0);
+        next.lastUsed = tbTime(inc.lastUsed) > tbTime(cur.lastUsed) ? inc.lastUsed : cur.lastUsed;
+        if (JSON.stringify(next) !== JSON.stringify(cur)) { byId.set(inc.id, next); updated++; }
+      });
+      tbSave(Array.from(byId.values()));
+      return added + updated;
+    }
+
+    let tbTarget = null;      /* textarea, in die eingefügt wird */
+    let tbSel = null;         /* gemerkte Cursorposition { start, end } */
+    let tbPrefGroup = "allgemein";
+    let tbTab = "alle";
+    let tbMode = "list";      /* list | manage | edit */
+    let tbEditId = null;
+    let tbDeleteId = null;
+    let tbQuery = "";
+
+    function tbRememberSel(ta) {
+      if (!ta) return;
+      try { tbSel = { start: ta.selectionStart, end: ta.selectionEnd }; } catch (e) { tbSel = null; }
+    }
+    function tbInsert(text) {
+      const ta = tbTarget;
+      if (!ta) return;
+      const v = ta.value || "";
+      let s = tbSel && typeof tbSel.start === "number" ? tbSel.start : v.length;
+      let e = tbSel && typeof tbSel.end === "number" ? tbSel.end : s;
+      s = Math.max(0, Math.min(v.length, s)); e = Math.max(s, Math.min(v.length, e));
+      const before = v.slice(0, s), after = v.slice(e);
+      let ins = String(text || "");
+      if (before && !/\s$/.test(before)) ins = (s === v.length ? "\n" : " ") + ins;
+      if (after && !/^\s/.test(after) && !/\s$/.test(ins)) ins = ins + " ";
+      ta.value = before + ins + after;
+      const pos = (before + ins).length;
+      tbSel = { start: pos, end: pos };
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      ta.dispatchEvent(new Event("change", { bubbles: true }));
+      try { ta.focus({ preventScroll: true }); ta.setSelectionRange(pos, pos); } catch (err) {}
+    }
+    function tbMarkUsed(id) {
+      const list = tbLoad();
+      const it = list.find((x) => x.id === id);
+      if (it) { it.uses = (it.uses || 0) + 1; it.lastUsed = nowIso(); tbSave(list); }
+    }
+
+    function tbOverlayEl() {
+      let o = document.getElementById("tbOverlay");
+      if (o) return o;
+      o = document.createElement("div");
+      o.id = "tbOverlay";
+      o.className = "tb-overlay";
+      o.innerHTML = `<div class="tb-sheet" role="dialog" aria-modal="true" aria-labelledby="tbTitle">
+        <div class="tb-sheet-head"><h3 id="tbTitle">Textbausteine</h3><button type="button" class="tb-x" id="tbClose" aria-label="Schließen">×</button></div>
+        <div id="tbBody" style="display:flex;flex-direction:column;flex:1;min-height:0"></div>
+      </div>`;
+      document.body.appendChild(o);
+      o.addEventListener("click", (e) => { if (e.target === o) tbClose(); });
+      o.querySelector("#tbClose").addEventListener("click", tbClose);
+      const fit = () => {
+        const vv = window.visualViewport;
+        const sheet = o.querySelector(".tb-sheet");
+        if (!vv) { sheet.style.bottom = "0px"; return; }
+        const kb = Math.max(0, window.innerHeight - vv.height - vv.offsetTop);
+        sheet.style.bottom = kb + "px";
+      };
+      o.__fit = fit;
+      if (window.visualViewport) { window.visualViewport.addEventListener("resize", fit); window.visualViewport.addEventListener("scroll", fit); }
+      return o;
+    }
+    function tbClose() {
+      const o = document.getElementById("tbOverlay");
+      if (o) o.classList.remove("open");
+    }
+    function tbOpen(ta) {
+      if (!ta || ta.disabled || ta.readOnly) return;
+      tbTarget = ta;
+      tbPrefGroup = TB_FIELDS[ta.id] || (ta.id === "taBig" && taTarget && TB_FIELDS[taTarget.id]) || "allgemein";
+      tbTab = tbPrefGroup === "allgemein" ? "alle" : tbPrefGroup;
+      tbMode = "list"; tbQuery = ""; tbEditId = null; tbDeleteId = null;
+      const o = tbOverlayEl();
+      tbRender();
+      o.classList.add("open");
+      o.__fit();
+    }
+    function tbFiltered() {
+      const q = tbQuery.trim().toLowerCase();
+      let list = tbLoad();
+      if (tbTab !== "alle") list = list.filter((x) => x.group === tbTab);
+      if (q) list = list.filter((x) => (x.title + "\n" + x.text).toLowerCase().indexOf(q) >= 0);
+      return tbSort(list);
+    }
+    function tbTabsHtml() {
+      const tabs = [["alle", "Alle"]].concat(TB_GROUPS);
+      /* bevorzugte Gruppe direkt nach „Alle“ */
+      if (tbPrefGroup !== "allgemein") {
+        const i = tabs.findIndex((t) => t[0] === tbPrefGroup);
+        if (i > 1) { const [g] = tabs.splice(i, 1); tabs.splice(1, 0, g); }
+      }
+      return `<div class="tb-tabs" role="tablist">${tabs.map((t) => `<button type="button" class="tb-tab${tbTab === t[0] ? " on" : ""}" role="tab" aria-selected="${tbTab === t[0]}" data-tb-tab="${t[0]}">${t[1]}</button>`).join("")}</div>`;
+    }
+    function tbRender() {
+      const o = tbOverlayEl();
+      const body = o.querySelector("#tbBody");
+      const title = o.querySelector("#tbTitle");
+      if (tbMode === "edit") { title.textContent = tbEditId ? "Baustein bearbeiten" : "Neuer Baustein"; body.innerHTML = tbEditHtml(); tbBindEdit(body); return; }
+      const manage = tbMode === "manage";
+      title.textContent = manage ? "Bausteine verwalten" : "Textbausteine";
+      const list = tbFiltered();
+      const confirm = tbDeleteId ? (() => {
+        const it = tbLoad().find((x) => x.id === tbDeleteId);
+        return `<div class="tb-confirm" role="alertdialog"><p>Textbaustein „${escapeHtml(it ? it.title : "")}“ wirklich löschen?</p><div class="row2"><button type="button" class="tb-mini" id="tbDelNo">Abbrechen</button><button type="button" class="tb-mini danger" id="tbDelYes">Löschen</button></div></div>`;
+      })() : "";
+      body.innerHTML = `<input type="search" class="tb-search" id="tbSearch" placeholder="Suchen (Titel und Text)" aria-label="Textbausteine suchen" autocomplete="off" value="${attr(tbQuery)}" />
+        ${tbTabsHtml()}
+        ${confirm}
+        <div class="tb-list" id="tbList">${list.length ? list.map((x) => manage
+          ? `<div class="tb-manage-row" data-id="${attr(x.id)}"><span class="tb-title">${escapeHtml(x.title)}</span><span class="tb-grp">${tbGroupLabel(x.group)}</span><button type="button" class="tb-mini" data-tb-edit="${attr(x.id)}">Bearbeiten</button><button type="button" class="tb-mini danger" data-tb-del="${attr(x.id)}">Löschen</button></div>`
+          : `<button type="button" class="tb-item" data-tb-pick="${attr(x.id)}"><span class="tb-title">${escapeHtml(x.title)}</span><span class="tb-grp">${tbGroupLabel(x.group)}</span></button>`
+        ).join("") : `<div class="tb-empty">${tbLoad().length ? "Keine passenden Textbausteine." : "Noch keine Textbausteine. Unter „Bausteine verwalten“ können Sie welche anlegen."}</div>`}</div>
+        <div class="tb-foot">${manage
+          ? `<button type="button" class="btn" id="tbBack">Zurück</button><button type="button" class="btn primary" id="tbNew">Neuer Baustein</button>`
+          : `<button type="button" class="btn" id="tbManage">Bausteine verwalten</button>`}</div>`;
+      const s = body.querySelector("#tbSearch");
+      s.addEventListener("input", () => {
+        tbQuery = s.value;
+        const pos = s.selectionStart;
+        tbRender();
+        const s2 = document.getElementById("tbSearch");
+        if (s2) { s2.focus({ preventScroll: true }); try { s2.setSelectionRange(pos, pos); } catch (e) {} }
+      });
+      body.querySelectorAll("[data-tb-tab]").forEach((b) => b.addEventListener("click", () => { tbTab = b.getAttribute("data-tb-tab"); tbRender(); }));
+      body.querySelectorAll("[data-tb-pick]").forEach((b) => b.addEventListener("click", () => {
+        const it = tbLoad().find((x) => x.id === b.getAttribute("data-tb-pick"));
+        if (!it) return;
+        tbInsert(it.text);
+        tbMarkUsed(it.id);
+        tbClose();
+      }));
+      const mg = body.querySelector("#tbManage");
+      if (mg) mg.addEventListener("click", () => { tbMode = "manage"; tbDeleteId = null; tbRender(); });
+      const back = body.querySelector("#tbBack");
+      if (back) back.addEventListener("click", () => { tbMode = "list"; tbDeleteId = null; tbRender(); });
+      const nw = body.querySelector("#tbNew");
+      if (nw) nw.addEventListener("click", () => { tbEditId = null; tbMode = "edit"; tbRender(); });
+      body.querySelectorAll("[data-tb-edit]").forEach((b) => b.addEventListener("click", () => { tbEditId = b.getAttribute("data-tb-edit"); tbMode = "edit"; tbRender(); }));
+      body.querySelectorAll("[data-tb-del]").forEach((b) => b.addEventListener("click", () => { tbDeleteId = b.getAttribute("data-tb-del"); tbRender(); }));
+      const no = body.querySelector("#tbDelNo");
+      if (no) no.addEventListener("click", () => { tbDeleteId = null; tbRender(); });
+      const yes = body.querySelector("#tbDelYes");
+      if (yes) yes.addEventListener("click", () => {
+        tbSave(tbLoad().filter((x) => x.id !== tbDeleteId));
+        tbDeleteId = null;
+        tbRender();
+        toast("Textbaustein gelöscht");
+      });
+    }
+    function tbEditHtml() {
+      const it = tbEditId ? tbLoad().find((x) => x.id === tbEditId) : null;
+      const g = it ? it.group : (tbTab !== "alle" ? tbTab : tbPrefGroup);
+      return `<div class="tb-form">
+          <label for="tbFTitle">Titel</label><input type="text" id="tbFTitle" value="${attr(it ? it.title : "")}" autocomplete="off" />
+          <label for="tbFText">Text</label><textarea id="tbFText">${escapeHtml(it ? it.text : "")}</textarea>
+          <label for="tbFGroup">Gruppe</label><select id="tbFGroup">${TB_GROUPS.map((x) => `<option value="${x[0]}"${x[0] === g ? " selected" : ""}>${x[1]}</option>`).join("")}</select>
+        </div>
+        <div class="tb-foot"><button type="button" class="btn" id="tbEditCancel">Abbrechen</button><button type="button" class="btn primary" id="tbEditSave">Speichern</button></div>`;
+    }
+    function tbBindEdit(body) {
+      body.querySelector("#tbEditCancel").addEventListener("click", () => { tbMode = "manage"; tbRender(); });
+      body.querySelector("#tbEditSave").addEventListener("click", () => {
+        const title = body.querySelector("#tbFTitle").value.trim();
+        const text = body.querySelector("#tbFText").value;
+        const group = body.querySelector("#tbFGroup").value;
+        if (!title && !text.trim()) { toast("Bitte Titel oder Text eingeben.", true); return; }
+        const list = tbLoad();
+        if (tbEditId) {
+          const it = list.find((x) => x.id === tbEditId);
+          if (it) { it.title = title || text.trim().split("\n")[0].slice(0, 60); it.text = text; it.group = group; it.updatedAt = nowIso(); }
+        } else {
+          list.push({ id: uid("tb"), title: title || text.trim().split("\n")[0].slice(0, 60), text, group, uses: 0, lastUsed: "", updatedAt: nowIso() });
+        }
+        tbSave(list);
+        /* gespeicherten Baustein sichtbar machen, falls der Gruppenfilter ihn ausblenden würde */
+        if (tbTab !== "alle" && tbTab !== group) tbTab = group;
+        tbMode = "manage"; tbEditId = null;
+        tbRender();
+      });
+    }
+    function tbEnhance(root) {
+      const list = [];
+      if (root.matches && root.matches("textarea")) list.push(root);
+      if (root.querySelectorAll) root.querySelectorAll("textarea").forEach((t) => list.push(t));
+      list.forEach((ta) => {
+        if (!TB_FIELDS[ta.id] || ta.dataset.tbEnh || !ta.parentNode) return;
+        ta.dataset.tbEnh = "1";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "tb-btn";
+        btn.textContent = "Textbaustein";
+        btn.setAttribute("data-tb-for", ta.id);
+        const saveSel = () => tbRememberSel(ta);
+        btn.addEventListener("pointerdown", saveSel);
+        btn.addEventListener("mousedown", saveSel);
+        btn.addEventListener("touchstart", saveSel, { passive: true });
+        btn.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); tbOpen(ta); });
+        let head = null;
+        const fg = ta.closest(".fg");
+        const row = ta.closest(".row");
+        const cap = fg && fg.querySelector(".fg-cap");
+        const lbl = row && row.querySelector('label.lbl[for="' + ta.id + '"]');
+        const anchor = cap || lbl;
+        if (anchor && anchor.parentNode) {
+          head = document.createElement("div");
+          head.className = "tb-head";
+          anchor.parentNode.insertBefore(head, anchor);
+          head.appendChild(anchor);
+          head.appendChild(btn);
+        } else {
+          ta.parentNode.insertBefore(btn, ta);
+        }
+      });
+    }
+    new MutationObserver((muts) => {
+      muts.forEach((m) => m.addedNodes.forEach((n) => { if (n.nodeType === 1) tbEnhance(n); }));
+    }).observe(document.body, { childList: true, subtree: true });
+    tbEnhance(document.body);
+    /* Cursorposition laufend merken, solange ein unterstütztes Textfeld den Fokus hat */
+    ["keyup", "mouseup", "touchend", "select", "input", "focus"].forEach((ev) => {
+      document.addEventListener(ev, (e) => {
+        const el = e.target;
+        if (el && el.tagName === "TEXTAREA" && (TB_FIELDS[el.id] || (el.id === "taBig" && taTarget && TB_FIELDS[taTarget.id]))) tbRememberSel(el);
+      }, true);
+    });
+    /* Vollbild-Editor (Vergrößern): Button in der Kopfzeile, wenn das Ursprungsfeld Textbausteine unterstützt */
+    function tbHookFullscreen() {
+      const o0 = document.getElementById("taOverlay");
+      const head = o0 && o0.querySelector(".ta-head");
+      if (!head || head.querySelector("#tbFsBtn")) return;
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "tb-btn"; b.id = "tbFsBtn"; b.textContent = "Textbaustein";
+      const done = head.querySelector("#taDone");
+      head.insertBefore(b, done);
+      const saveSel = () => { const big = document.getElementById("taBig"); tbRememberSel(big); };
+      b.addEventListener("pointerdown", saveSel);
+      b.addEventListener("touchstart", saveSel, { passive: true });
+      b.addEventListener("click", (e) => {
+        e.preventDefault();
+        const big = document.getElementById("taBig");
+        if (!taTarget || !TB_FIELDS[taTarget.id]) return;
+        tbOpen(big);
+        tbPrefGroup = TB_FIELDS[taTarget.id];
+        tbTab = tbPrefGroup === "allgemein" ? "alle" : tbPrefGroup;
+        tbRender();
+      });
+      const sync = () => { b.hidden = !(taTarget && TB_FIELDS[taTarget.id]); };
+      new MutationObserver(sync).observe(o0, { attributes: true, attributeFilter: ["class"] });
+      sync();
+    }
+    /* Der Vollbild-Editor wird erst beim ersten Öffnen erzeugt → Button dann nachrüsten */
+    tbHookFullscreen();
+    new MutationObserver(() => tbHookFullscreen()).observe(document.body, { childList: true });
 
     /* Init */
     ensurePhotoOrder();
