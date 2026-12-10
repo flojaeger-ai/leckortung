@@ -1214,7 +1214,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 51; /* Version 51 */
+    const APP_VERSION = 52; /* Version 52 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -6896,7 +6896,7 @@
     /* ================= Version 48: Textbausteine ================= */
     const TB_KEY = "leckortung.textbausteine";
     const TB_SEED_KEY = "leckortung.textbausteine.seeded";
-    const TB_GROUPS = [["notiz", "Notiz"], ["fotos", "Fotos"], ["befund", "Befund"], ["ursache", "Ursache"], ["allgemein", "Allgemein"]];
+    const TB_GROUPS = [["notiz", "Notiz"], ["fotos", "Fotos"], ["arbeiten", "Arbeiten"], ["befund", "Befund"], ["ursache", "Ursache"], ["allgemein", "Allgemein"]];
     /* v51: Keine eingebauten Bausteine mehr. Die früheren Start-Bausteine (IDs tb-start-…) bleiben nur für die
        einmalige Übernahme auf Geräten erhalten, die v48–v50 schon benutzt haben. */
     const TB_LEGACY_STARTERS = [
@@ -6926,7 +6926,9 @@
       "f-besondereEmpfehlungen": "allgemein",
       "f-hinweispflicht": "allgemein",
       "f-maSonstiges": "allgemein",
-      "mit-notiz": "notiz"
+      "mit-notiz": "notiz",
+      /* v52: „Ausgeführte Arbeiten“ (Servicereport → Felder bearbeiten, auch „ausgef. Arbeiten“ unter Zeiten und Notizen) */
+      "mit-ausgefArbeiten": "arbeiten"
     };
     function tbGroupLabel(g) { const f = TB_GROUPS.find((x) => x[0] === g); return f ? f[1] : "Allgemein"; }
     function tbNorm(x) {
