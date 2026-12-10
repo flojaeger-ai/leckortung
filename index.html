@@ -403,6 +403,39 @@
     .icon-btn:hover, .icon-btn:focus-visible { background: #f4f7fa; color: var(--danger); outline: none; }
     .icon-btn svg { width: 20px; height: 20px; fill: currentColor; }
 
+
+    /* ================= Version 53: Fotos als Liste oder Kacheln + Hover-Vorschau (nur Maus) ================= */
+    .fotos-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 4px 2px 12px; }
+    .fotos-bar .fotos-count { margin: 0; }
+    .foto-ansicht { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; flex-shrink: 0; }
+    .foto-ansicht button { appearance: none; border: 0; background: transparent; font: inherit; font-size: 14px; font-weight: 650; color: var(--text); min-height: 40px; padding: 6px 16px; cursor: pointer; touch-action: manipulation; }
+    .foto-ansicht button + button { border-left: 1px solid var(--line); }
+    .foto-ansicht button.on { background: var(--blue); color: #fff; }
+    .foto-list.foto-kacheln { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    @media screen and (min-width: 768px) { .foto-list.foto-kacheln { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; } }
+    @media screen and (min-width: 1100px) { .foto-list.foto-kacheln { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    .foto-kacheln .foto-item {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto;
+      align-items: center; gap: 6px; padding: 8px; min-height: 0; position: relative;
+    }
+    .foto-kacheln .foto-thumb { grid-column: 1 / -1; grid-row: 1; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+    .foto-kacheln .foto-meta { grid-column: 1 / -1; grid-row: 2; padding: 2px 2px 0; }
+    .foto-kacheln .foto-name { display: none; }
+    .foto-kacheln .foto-druck-btn { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; flex-direction: row; gap: 6px; min-height: 44px; }
+    .foto-kacheln .foto-handle { grid-column: 1; grid-row: 4; }
+    .foto-kacheln .foto-move { grid-column: 2; grid-row: 4; flex-direction: row; justify-content: center; }
+    .foto-kacheln .foto-move .icon-btn { height: 44px; }
+    .foto-kacheln .foto-item > [data-del-photo] { grid-column: 3; grid-row: 4; }
+    .foto-kacheln .foto-move .icon-btn:hover { color: var(--blue); }
+    .foto-kacheln .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    .foto-hover-preview {
+      position: fixed; z-index: 1400; pointer-events: none; display: none;
+      padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
+      box-shadow: 0 14px 40px rgba(16,32,56,.32);
+    }
+    .foto-hover-preview.show { display: block; }
+    .foto-hover-preview img { display: block; width: auto; height: auto; object-fit: contain; border-radius: 8px; }
+
     /* Foto details */
     .fdetail { padding: 0 0 calc(80px + var(--sab)); max-width: 900px; margin: 0 auto; }
     .fdetail-img-wrap {
@@ -1049,6 +1082,7 @@
       .foto-list { display: flex; flex-direction: column; gap: 10px; }
       .foto-item { gap: 10px; padding: 10px; min-height: 72px; max-width: 100%; }
       .foto-thumb { width: 64px; height: 64px; }
+      .foto-kacheln .foto-thumb { width: 100%; height: auto; }
       .foto-name, .foto-sub { overflow-wrap: anywhere; }
       .foto-druck-btn { min-width: 62px; padding: 4px 6px; }
 
@@ -1214,7 +1248,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 52; /* Version 52 */
+    const APP_VERSION = 53; /* Version 53 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1842,6 +1876,13 @@
     let activePhotoId = null;
     let photoEditMode = false;
     let photoSortMode = (current.photoSortMode === "date") ? "date" : "custom";
+    /* v53: Fotoansicht „liste“ | „kacheln“, nur pro Gerät gemerkt (nicht in Sicherung/Auftrag) */
+    const FOTO_ANSICHT_KEY = "leckortung.fotoansicht";
+    let fotoAnsicht = (() => { try { return localStorage.getItem(FOTO_ANSICHT_KEY) === "kacheln" ? "kacheln" : "liste"; } catch (e) { return "liste"; } })();
+    function setFotoAnsicht(v) {
+      fotoAnsicht = v === "kacheln" ? "kacheln" : "liste";
+      try { localStorage.setItem(FOTO_ANSICHT_KEY, fotoAnsicht); } catch (e) {}
+    }
 
     const tabBar = document.getElementById("tabBar");
     const main = document.getElementById("main");
@@ -2318,7 +2359,7 @@
           <div class="foto-meta">
             <span class="foto-name">${escapeHtml(p.name)}</span>
             <span class="foto-sub">Nr. ${p.sortiernummer} · ${escapeHtml(formatDateDe(p.date))}${p.annotated ? ' <span class="foto-badge">Markiert</span>' : ""}${p.druck ? ' <span class="foto-badge foto-badge-druck" title="Wird auf den Leckortungsbericht gedruckt">' + ICO.printer + ' Druck</span>' : ""}</span>
-            ${missing ? '<span class="foto-flag">Kommentar fehlt</span>' : (p.comment ? `<span class="foto-sub">${escapeHtml(String(p.comment).replace(/\n+/g, " "))}</span>` : "")}
+            ${missing ? '<span class="foto-flag">Kommentar fehlt</span>' : (p.comment ? `<span class="foto-sub foto-komm">${escapeHtml(String(p.comment).replace(/\n+/g, " "))}</span>` : "")}
           </div>
           ${fotoDruckBtnHtml(p)}
           <div class="foto-move">
@@ -2336,9 +2377,16 @@
       const count = (n === 1 ? "1 Eintrag gefunden" : n + " Einträge gefunden")
         + " · " + (photoSortMode === "date" ? "nach Datum" : "eigene Reihenfolge");
       const items = list.map((p, idx) => fotoItemHtml(p, idx, n)).join("");
+      const kacheln = fotoAnsicht === "kacheln";
       return `<div class="fotos-wrap">
-        <div class="fotos-count">${escapeHtml(count)}</div>
-        <div class="foto-list" id="fotoList">${items || '<div class="empty-list">Noch keine Fotos. Tippen Sie oben rechts auf +, um Bilder aus der Galerie hinzuzufügen.</div>'}</div>
+        <div class="fotos-bar">
+          <div class="fotos-count">${escapeHtml(count)}</div>
+          <div class="foto-ansicht" role="group" aria-label="Fotoansicht">
+            <button type="button" data-fotoansicht="liste" class="${kacheln ? "" : "on"}" aria-pressed="${kacheln ? "false" : "true"}">Liste</button>
+            <button type="button" data-fotoansicht="kacheln" class="${kacheln ? "on" : ""}" aria-pressed="${kacheln ? "true" : "false"}">Kacheln</button>
+          </div>
+        </div>
+        <div class="foto-list${kacheln ? " foto-kacheln" : ""}" id="fotoList">${items || '<div class="empty-list">Noch keine Fotos. Tippen Sie oben rechts auf +, um Bilder aus der Galerie hinzuzufügen.</div>'}</div>
       </div>`;
     }
 
@@ -2490,6 +2538,15 @@
       });
       main.querySelectorAll("[data-open-photo]").forEach((el) => bindFotoItem(el, true));
       bindFotoDrag();
+      main.querySelectorAll("[data-fotoansicht]").forEach((b) => b.addEventListener("click", (e) => {
+        e.preventDefault();
+        const v = b.getAttribute("data-fotoansicht");
+        if (v === fotoAnsicht) return;
+        setFotoAnsicht(v);
+        fotoHoverHide();
+        renderMain();
+      }));
+      bindFotoHover();
       bindPhotoDetailFields();
       const notiz = document.getElementById("mit-notiz");
       if (notiz) {
@@ -2677,6 +2734,81 @@
 
     /* Pointer-Events drag & drop (mouse + touch), handle only so list scroll stays intact */
     let fotoDrag = null;
+
+    /* v53: Hover-Vorschau nur auf Geräten mit Maus (hover:hover + pointer:fine). pointer-events:none, blockiert keine Klicks. */
+    let fotoHoverEl = null;
+    let fotoHoverThumb = null;
+    const FOTO_HOVER_MQ = "(hover: hover) and (pointer: fine)";
+    function fotoHoverAllowed() {
+      try { return window.matchMedia(FOTO_HOVER_MQ).matches; } catch (e) { return false; }
+    }
+    function fotoHoverHide() {
+      fotoHoverThumb = null;
+      if (fotoHoverEl) fotoHoverEl.classList.remove("show");
+    }
+    function fotoHoverPlace(thumb) {
+      const box = fotoHoverEl;
+      const vw = window.innerWidth, vh = window.innerHeight;
+      const m = 12;
+      const maxW = Math.min(560, Math.round(vw * 0.42));
+      const maxH = Math.round(vh * 0.7);
+      const img = box.querySelector("img");
+      img.style.maxWidth = (maxW - 14) + "px";
+      img.style.maxHeight = (maxH - 14) + "px";
+      const r = thumb.getBoundingClientRect();
+      const bw = box.offsetWidth, bh = box.offsetHeight;
+      let left = r.right + m;
+      if (left + bw > vw - m) left = r.left - m - bw;
+      if (left < m) left = Math.max(m, Math.min(vw - m - bw, r.left + r.width / 2 - bw / 2));
+      let top = r.top + r.height / 2 - bh / 2;
+      top = Math.max(m, Math.min(vh - m - bh, top));
+      box.style.left = Math.round(left) + "px";
+      box.style.top = Math.round(top) + "px";
+    }
+    function fotoHoverShow(thumb) {
+      if (!fotoHoverAllowed() || fotoDrag || !thumb.getAttribute("src")) return;
+      if (!fotoHoverEl) {
+        fotoHoverEl = document.createElement("div");
+        fotoHoverEl.className = "foto-hover-preview";
+        fotoHoverEl.id = "fotoHoverPreview";
+        fotoHoverEl.setAttribute("aria-hidden", "true");
+        fotoHoverEl.innerHTML = '<img alt="" />';
+        document.body.appendChild(fotoHoverEl);
+      }
+      fotoHoverThumb = thumb;
+      const img = fotoHoverEl.querySelector("img");
+      const place = () => { if (fotoHoverThumb === thumb) { fotoHoverEl.classList.add("show"); fotoHoverPlace(thumb); } };
+      if (img.getAttribute("src") !== thumb.getAttribute("src")) {
+        img.onload = place;
+        img.src = thumb.getAttribute("src");
+        if (img.complete && img.naturalWidth) place();
+      } else place();
+    }
+    function bindFotoHover() {
+      const list = document.getElementById("fotoList");
+      if (!list || list.dataset.hoverBound) return;
+      list.dataset.hoverBound = "1";
+      list.addEventListener("pointerover", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const t = e.target.closest && e.target.closest(".foto-thumb");
+        if (t && list.contains(t)) fotoHoverShow(t);
+      });
+      /* Zeiger steht nach einem Neuzeichnen (z. B. Umsortieren) schon auf dem Bild → erst bei Bewegung auslösen */
+      list.addEventListener("pointermove", (e) => {
+        if (e.pointerType && e.pointerType !== "mouse") return;
+        const t = e.target.closest && e.target.closest(".foto-thumb");
+        if (t && list.contains(t)) { if (fotoHoverThumb !== t) fotoHoverShow(t); }
+        else if (fotoHoverThumb) fotoHoverHide();
+      });
+      list.addEventListener("pointerout", (e) => {
+        const t = e.target.closest && e.target.closest(".foto-thumb");
+        if (t && !(e.relatedTarget && t.contains(e.relatedTarget))) fotoHoverHide();
+      });
+      list.addEventListener("pointerdown", fotoHoverHide);
+    }
+    document.addEventListener("scroll", fotoHoverHide, true);
+    window.addEventListener("resize", fotoHoverHide);
+
     let fotoDragScrollRaf = 0;
 
     function bindFotoDrag() {
@@ -2704,6 +2836,7 @@
       ghost.style.top = rect.top + "px";
       document.body.appendChild(ghost);
       item.classList.add("is-placeholder");
+      fotoHoverHide();
       try { handle.setPointerCapture(e.pointerId); } catch (err) {}
       fotoDrag = {
         item: item,
@@ -2711,6 +2844,9 @@
         ghost: ghost,
         pointerId: e.pointerId,
         offsetY: e.clientY - rect.top,
+        offsetX: e.clientX - rect.left,
+        lastX: e.clientX,
+        kacheln: list.classList.contains("foto-kacheln"),
         lastY: e.clientY,
         moved: false,
         fromIndex: Number(item.getAttribute("data-index")) || 0
@@ -2732,17 +2868,30 @@
       return { row: rows[rows.length - 1], index: rows.length - 1, before: false };
     }
 
+    /* v53: Kachelansicht – Zielposition in Leserichtung (Zeile, dann Spalte) bestimmen */
+    function fotoTileAtPoint(clientX, clientY) {
+      const rows = [...document.querySelectorAll("#fotoList > .foto-item")];
+      for (let i = 0; i < rows.length; i++) {
+        const r = rows[i].getBoundingClientRect();
+        if (clientY < r.top) return { row: rows[i], index: i, before: true };
+        if (clientY <= r.bottom && clientX < r.left + r.width / 2) return { row: rows[i], index: i, before: true };
+      }
+      if (!rows.length) return null;
+      return { row: rows[rows.length - 1], index: rows.length - 1, before: false };
+    }
+
     function onFotoPointerMove(e) {
       if (!fotoDrag) return;
       if (fotoDrag.pointerId != null && e.pointerId !== fotoDrag.pointerId) return;
       e.preventDefault();
       const y = e.clientY;
-      if (Math.abs(y - fotoDrag.lastY) > 2) fotoDrag.moved = true;
+      const x = e.clientX;
+      if (Math.abs(y - fotoDrag.lastY) > 2 || (fotoDrag.kacheln && Math.abs(x - fotoDrag.lastX) > 2)) fotoDrag.moved = true;
       fotoDrag.lastY = y;
-      const gh = fotoDrag.ghost.getBoundingClientRect().height;
-      let top = y - fotoDrag.offsetY;
-      fotoDrag.ghost.style.top = top + "px";
-      const hit = fotoRowAtPoint(y);
+      fotoDrag.lastX = x;
+      fotoDrag.ghost.style.top = (y - fotoDrag.offsetY) + "px";
+      if (fotoDrag.kacheln) fotoDrag.ghost.style.left = (x - fotoDrag.offsetX) + "px";
+      const hit = fotoDrag.kacheln ? fotoTileAtPoint(x, y) : fotoRowAtPoint(y);
       if (hit && hit.row !== fotoDrag.item) {
         if (hit.before) hit.row.parentNode.insertBefore(fotoDrag.item, hit.row);
         else hit.row.parentNode.appendChild(fotoDrag.item);
