@@ -31,5 +31,14 @@ Das Feld **Notiz** (Mitarbeiter → „Zeiten und Notizen“) ist ein Rich-Text-
 3. „Berichte laden“ übernimmt einen Auftrag nur, wenn der Stand in der Datei **neuer** ist als der auf dem Gerät: am Auftrag `"changedAt"` (sonst `"updatedAt"`) auf einen neueren Zeitpunkt setzen, z. B. `"changedAt": "2026-12-20T12:00:00.000Z"`.
 4. Nur Text ohne Formatierung ändern: einfach `notiz` ändern und `notizHtml` löschen (sonst gilt – bei abweichendem Text – ebenfalls der reine Text).
 
+## Version 59 – Fett/Kursiv/Unterstrichen im Foto-Kommentar
+
+Der **Kommentar** eines Fotos (Fotodetails) ist wie die Notiz ein Rich-Text-Feld (Mac: Zwei-Finger-Klick → *Schrift → Fett* oder **⌘B**; iPhone: **B I U**; überall: Knöpfe **F K U**, auch im Vollbild-Editor). Textbausteine (Gruppe „Fotos“) werden an der Cursorstelle eingefügt.
+
+- Die Formatierung erscheint **nur** auf den Fotoseiten des **Leckortungsberichts** (PDF, 3 Fotos je Seite, Text links). Dort werden Helvetica-Bold / -Oblique / -BoldOblique genutzt, Unterstrichen als Linie; Schriftgröße und Zeilenumbruch passen auch bei gemischten Formaten.
+- **Nicht** formatiert: Liste/Kachel-Vorschau, Suche, „Kommentar fehlt“, EasyTec-Export und Server – dort gilt weiterhin nur der reine Text.
+- Speicherformat am Foto (`auftraege[…].photos[…]`): `comment` = reiner Text mit `\n` (wie bisher, alte Sicherungen unverändert), optional `commentHtml` mit nur `<b>` `<i>` `<u>` `<br>`. Regel wie bei der Notiz: `commentHtml` gilt nur, wenn sein Text zu `comment` passt oder `comment` leer ist; sonst gilt der reine Text.
+- Fett in der Sicherungsdatei schreiben: `"comment": ""` lassen und `"commentHtml": "<b>Küche</b><br>Wand links feucht"` setzen; am Auftrag `changedAt` auf einen neueren Zeitpunkt setzen, damit „Berichte laden“ ihn übernimmt. Hinweis: Der komplette JSON-Export (`exportJson`) enthält `commentHtml`, EasyTec-Export und Server-Payload nicht.
+
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v58`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v59`). Testdaten sind erfunden, keine echten Kundendaten.

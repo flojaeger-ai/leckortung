@@ -466,7 +466,8 @@
       outline: none; border-color: var(--blue); background: #fff;
       box-shadow: 0 0 0 3px rgba(26,95,173,.15);
     }
-    .fg textarea.is-invalid { border-color: var(--danger); background: #fdf6f5; }
+    .fg textarea.is-invalid, .fg .rich.is-invalid { border-color: var(--danger); background: #fdf6f5; }
+    .fg .rich { min-height: 110px; padding: 10px; }
     .fg textarea:disabled, .fg input:disabled { background: #f0f3f6; color: var(--text); opacity: 1; }
     .fg .hint { font-size: 13px; color: var(--danger); margin: 6px 0 0; display: none; }
     .fg .hint.show { display: block; }
@@ -1267,7 +1268,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 58; /* Version 58 */
+    const APP_VERSION = 59; /* Version 59 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1616,36 +1617,40 @@
     function plainToLines(s) {
       return String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map((t) => (t === "" ? [] : [{ t, b: false, i: false, u: false }]));
     }
-    /* Zeilen der Notiz eines Mitarbeiter-Objekts (formatiert, wenn notizHtml zum Text passt) */
-    function notizLines(m) {
-      const plain = String(m && m.notiz != null ? m.notiz : "").replace(/\r\n?/g, "\n");
-      const h = m && typeof m.notizHtml === "string" ? m.notizHtml : "";
-      if (h) {
-        const ls = richParse(h, false);
-        const hp = richPlain(ls);
-        if (!plain || hp === plain || hp.replace(/\s+$/, "") === plain.replace(/\s+$/, "")) return ls;
-      }
-      return plainToLines(plain);
-    }
-    /* Notiz speichern: reiner Text immer, HTML nur bei echter Formatierung */
-    function notizStore(m, lines) {
-      m.notiz = richPlain(lines);
-      if (richHasFmt(lines)) m.notizHtml = richHtml(lines); else delete m.notizHtml;
-    }
-    /* beim Laden (migrateAuftrag): alte Notizen bleiben unverändert; notizHtml wird bereinigt oder verworfen */
-    function notizNormalize(m) {
-      if (!m || typeof m !== "object" || !("notizHtml" in m)) return;
-      if (typeof m.notizHtml === "string" && m.notizHtml && notizLinesUseHtml(m)) {
-        const ls = richParse(m.notizHtml, false);
-        if (!m.notiz) m.notiz = richPlain(ls);
-        if (richHasFmt(ls)) { m.notizHtml = richHtml(ls); return; }
-      }
-      delete m.notizHtml;
-    }
-    function notizLinesUseHtml(m) { /* true, wenn notizHtml zum Text passt (oder der Text leer ist) */
-      const ls = richParse(m.notizHtml, false), hp = richPlain(ls), plain = String(m.notiz || "").replace(/\r\n?/g, "\n");
+    /* Zeilen eines Objekts mit Text-Feld pk (reiner Text) und optionalem HTML-Feld hk (formatiert, wenn es zum Text passt) */
+    function richHtmlMatches(o, pk, hk) {
+      const plain = String(o && o[pk] != null ? o[pk] : "").replace(/\r\n?/g, "\n");
+      const hp = richPlain(richParse(o[hk], false));
       return !plain || hp === plain || hp.replace(/\s+$/, "") === plain.replace(/\s+$/, "");
     }
+    function richLinesFor(o, pk, hk) {
+      const plain = String(o && o[pk] != null ? o[pk] : "").replace(/\r\n?/g, "\n");
+      const h = o && typeof o[hk] === "string" ? o[hk] : "";
+      if (h && richHtmlMatches(o, pk, hk)) return richParse(h, false);
+      return plainToLines(plain);
+    }
+    /* speichern: reiner Text immer, HTML nur bei echter Formatierung */
+    function richStoreFor(o, pk, hk, lines) {
+      o[pk] = richPlain(lines);
+      if (richHasFmt(lines)) o[hk] = richHtml(lines); else delete o[hk];
+    }
+    /* beim Laden: reine Text-Daten bleiben unverändert; das HTML-Feld wird bereinigt oder verworfen */
+    function richNormalizeFor(o, pk, hk) {
+      if (!o || typeof o !== "object" || !(hk in o)) return;
+      if (typeof o[hk] === "string" && o[hk] && richHtmlMatches(o, pk, hk)) {
+        const ls = richParse(o[hk], false);
+        if (!o[pk]) o[pk] = richPlain(ls);
+        if (richHasFmt(ls)) { o[hk] = richHtml(ls); return; }
+      }
+      delete o[hk];
+    }
+    function notizLines(m) { return richLinesFor(m, "notiz", "notizHtml"); }
+    function notizStore(m, lines) { richStoreFor(m, "notiz", "notizHtml", lines); }
+    function notizNormalize(m) { richNormalizeFor(m, "notiz", "notizHtml"); }
+    /* v59: Fotokommentar – comment (reiner Text) + optional commentHtml */
+    function commentLines(p) { return richLinesFor(p, "comment", "commentHtml"); }
+    function commentStore(p, lines) { richStoreFor(p, "comment", "commentHtml", lines); }
+    function commentNormalize(p) { richNormalizeFor(p, "comment", "commentHtml"); }
 
     /* ---- Bearbeitungsfeld (contenteditable) mit textarea-ähnlicher Schnittstelle ---- */
     function richPrefixLen(el, node, off) {
@@ -1880,7 +1885,7 @@
 
     function migratePhoto(p) {
       p = p || {};
-      return {
+      const out = {
         id: p.id || uid("p"),
         name: p.name || "Foto",
         date: (p.date || "").slice(0, 10) || todayDate(),
@@ -1892,6 +1897,9 @@
         annotations: Array.isArray(p.annotations) ? p.annotations : [],
         annotated: !!p.annotated
       };
+      /* Version 59: Kommentar mit Formatierung (commentHtml) prüfen/bereinigen; reine Text-Kommentare bleiben unverändert */
+      if ("commentHtml" in p) { out.commentHtml = p.commentHtml; commentNormalize(out); }
+      return out;
     }
 
     function freshAuftrag() {
@@ -2715,7 +2723,8 @@
           </div>
           <div class="fg">
             <div class="fg-cap">Kommentar</div>
-            <textarea id="photoComment" data-phfield="comment" placeholder="Geben Sie hier Ihren Text ein"${dis} class="${commentInvalid && photoEditMode ? "is-invalid" : ""}">${escapeHtml(p.comment)}</textarea>
+            <div id="photoComment" data-phfield="comment" data-rich="1" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Kommentar" spellcheck="true" autocapitalize="sentences" placeholder="Geben Sie hier Ihren Text ein"${dis} class="rich ${commentInvalid && photoEditMode ? "is-invalid" : ""}">${richEditorHtml(commentLines(p))}</div>
+            <div class="rich-foot">${richBarHtml()}</div>
             <p class="hint${commentInvalid ? " show" : ""}" id="commentHint">Ein Kommentar ist erforderlich, wenn das Foto auf den Leckortungsbericht gedruckt wird.</p>
           </div>
           <div class="fg">
@@ -2826,7 +2835,7 @@
         el.addEventListener("change", handler);
       });
       main.querySelectorAll("[data-rich]").forEach((el) => richInstall(el));
-      main.querySelectorAll(".rich-bar").forEach((bar) => richBindBar(bar, () => document.getElementById("mit-notiz")));
+      main.querySelectorAll(".rich-bar").forEach((bar) => richBindBar(bar, () => { const h = bar.closest(".field-with-count, .fg"); return h ? h.querySelector("[data-rich]") : null; }));
       main.querySelectorAll("[data-mit]").forEach((el) => {
         const ev = el.type === "checkbox" ? "change" : "input";
         el.addEventListener(ev, () => {
@@ -2984,7 +2993,7 @@
       const folge = document.getElementById("photoFolge");
       const sort = document.getElementById("photoSort");
       const druck = document.getElementById("photoDruck");
-      if (comment) p.comment = comment.value;
+      if (comment) { if (comment.__rich) commentStore(p, richLines(comment)); else p.comment = comment.value; }
       if (folge) p.folgeauftrag = folge.checked;
       if (druck) p.druck = druck.getAttribute("aria-checked") === "true";
     }
@@ -4403,9 +4412,10 @@
     };
     PdfDoc.prototype.op = function (s) { this.cur.ops.push(s); };
     /* Koordinaten in mm, Ursprung oben links; text(): y = Grundlinie */
-    PdfDoc.prototype.text = function (x, by, str, size, bold, color, charSpace) {
+    PdfDoc.prototype.text = function (x, by, str, size, bold, color, charSpace, italic) {
       const hex = winAnsiBytes(str).map((c) => c.toString(16).padStart(2, "0")).join("");
-      this.op("BT /" + (bold ? "F2" : "F1") + " " + pdfNum(size) + " Tf " + pdfRgb(color || "#000000")
+      if (italic) this.cur.italic = true; /* v59: F3 = Helvetica-Oblique, F4 = Helvetica-BoldOblique (nur eingebunden, wenn benutzt) */
+      this.op("BT /" + (italic ? (bold ? "F4" : "F3") : (bold ? "F2" : "F1")) + " " + pdfNum(size) + " Tf " + pdfRgb(color || "#000000")
         + " " + pdfNum(charSpace || 0) + " Tc"
         + " " + pdfNum(x * MM) + " " + pdfNum((297 - by) * MM) + " Td <" + hex + "> Tj ET");
     };
@@ -4497,10 +4507,16 @@
         pushS("\nendstream\nendobj\n");
         begin(pageObjNum(i));
         const xo = Array.from(pg.imgs).map((n) => "/Im" + n + " " + (firstImg + n) + " 0 R").join(" ");
-        pushS("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>"
+        pushS("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595.276 841.89] /Resources << /Font << /F1 3 0 R /F2 4 0 R" + (this.pages.some((q) => q.italic) ? " /F3 " + (firstPage + this.pages.length * 2) + " 0 R /F4 " + (firstPage + this.pages.length * 2 + 1) + " 0 R" : "") + " >>"
           + (xo ? " /XObject << " + xo + " >>" : "") + " >> /Contents " + contentObjNum(i) + " 0 R >>\nendobj\n");
       });
-      const total = firstPage + this.pages.length * 2;
+      const anyItalic = this.pages.some((pg) => pg.italic);
+      const fontF3 = firstPage + this.pages.length * 2, fontF4 = fontF3 + 1;
+      if (anyItalic) {
+        begin(fontF3); pushS("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>\nendobj\n");
+        begin(fontF4); pushS("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-BoldOblique /Encoding /WinAnsiEncoding >>\nendobj\n");
+      }
+      const total = firstPage + this.pages.length * 2 + (anyItalic ? 2 : 0);
       const xrefAt = off;
       pushS("xref\n0 " + total + "\n0000000000 65535 f \n");
       for (let n = 1; n < total; n++) pushS(String(offs[n]).padStart(10, "0") + " 00000 n \n");
@@ -4534,6 +4550,67 @@
         flush();
       });
       return out;
+    }
+    /* Version 59: Zeilenumbruch mit Fett/Kursiv/Unterstrichen. paras = Zeilenmodell [[{t,b,i,u}]];
+       Ergebnis: pro Ausgabezeile ein Array von Segmenten {t,b,i,u}. Absätze ohne Formatierung laufen durch wrapLines (identisch zu vorher). */
+    function wrapRuns(paras, widthMm, size) {
+      const out = [];
+      const sameFmt = (a, b) => !!a.b === !!b.b && !!a.i === !!b.i && !!a.u === !!b.u;
+      const pushSeg = (arr, seg) => { const l = arr[arr.length - 1]; if (l && sameFmt(l, seg)) l.t += seg.t; else arr.push({ t: seg.t, b: !!seg.b, i: !!seg.i, u: !!seg.u }); };
+      const spW = textWidthMm(" ", size, false);
+      paras.forEach((runs) => {
+        if (!runs.length) { out.push([]); return; }
+        if (!runs.some((r) => r.b || r.i || r.u)) {
+          wrapLines(runs.map((r) => r.t).join(""), widthMm, size, false).forEach((l) => out.push(l === "" ? [] : [{ t: l, b: false, i: false, u: false }]));
+          return;
+        }
+        const words = [[]];
+        runs.forEach((r) => r.t.split(" ").forEach((part, k) => { if (k) words.push([]); if (part !== "") words[words.length - 1].push({ t: part, b: r.b, i: r.i, u: r.u }); }));
+        let cur = [], curW = 0;
+        const wW = (w) => w.reduce((a, sg) => a + textWidthMm(sg.t, size, sg.b), 0);
+        const flush = () => { out.push(cur); cur = []; curW = 0; };
+        const addWord = (w) => {
+          if (cur.length) {
+            const a = cur[cur.length - 1], b = w[0] || a;
+            pushSeg(cur, { t: " ", b: a.b && b.b, i: a.i && b.i, u: a.u && b.u });
+            curW += spW;
+          }
+          w.forEach((sg) => { pushSeg(cur, sg); curW += textWidthMm(sg.t, size, sg.b); });
+        };
+        words.forEach((w) => {
+          const ww = wW(w);
+          if (curW + (cur.length ? spW : 0) + ww <= widthMm) { addWord(w); return; }
+          if (cur.length) flush();
+          if (ww <= widthMm) { addWord(w); return; }
+          let piece = [], pw = 0;
+          w.forEach((sg) => { for (const ch of sg.t) {
+            const cw = textWidthMm(ch, size, sg.b);
+            if (pw + cw > widthMm && piece.length) { out.push(piece); piece = []; pw = 0; }
+            pushSeg(piece, { t: ch, b: sg.b, i: sg.i, u: sg.u }); pw += cw;
+          } });
+          cur = piece; curW = pw;
+        });
+        flush();
+      });
+      return out;
+    }
+    /* eine Zeile aus Segmenten zeichnen (Fett/Kursiv per Schriftart, Unterstrichen als Linie unter der Grundlinie) */
+    function drawRuns(doc, x, by, segs, size, color) {
+      let cx = x;
+      segs.forEach((sg) => {
+        if (sg.t === "") return;
+        doc.text(cx, by, sg.t, size, sg.b, color, 0, sg.i);
+        const w = textWidthMm(sg.t, size, sg.b);
+        if (sg.u) { const uy = by + 0.1 * size / MM; doc.line(cx, uy, cx + w, uy, (sg.b ? 0.07 : 0.05) * size, color); }
+        cx += w;
+      });
+    }
+    /* Kommentar eines Fotos für das PDF: formatierte Zeilen (wenn commentHtml passt), sonst Text; leer → Dateiname; Leerzeilen am Rand weg */
+    function commentRunLines(p) {
+      const lines = p.comment ? commentLines(p) : plainToLines(p.name || "");
+      while (lines.length && !lines[0].length) lines.shift();
+      while (lines.length && !lines[lines.length - 1].length) lines.pop();
+      return lines;
     }
     function baselineMm(top, size, f) {
       const lhPt = size * f;
@@ -4864,11 +4941,11 @@
       const PX = 104.22, PW = 70.15, PH = 52.66, TX = 20.36, TW = 80, PLP = 3.43;
       let onPage = 0, rowTop = 0;
       photoImgs.forEach(({ p, img }) => {
-        const tLines = wrapLines(String(p.comment || p.name || "").replace(/^\n+|\n+$/g, ""), TW, S, false);
+        const tLines = wrapRuns(commentRunLines(p), TW, S); /* v59: Fett/Kursiv/Unterstrichen aus commentHtml */
         const textH = tLines.length * PLP;
         const rowH = Math.max(PH, textH);
         if (onPage === 0 || onPage >= 3 || rowTop + rowH > 258) { newPage(); onPage = 0; rowTop = 30.95; }
-        tLines.forEach((ln, i) => { if (ln) doc.text(TX, rowTop + 2.54 + i * PLP, ln, S, false, BLACK); });
+        tLines.forEach((ln, i) => { if (ln.length) drawRuns(doc, TX, rowTop + 2.54 + i * PLP, ln, S, BLACK); });
         if (img) {
           let iw = PW, ih = PW * img.h / img.w;
           if (ih > PH) { ih = PH; iw = PH * img.w / img.h; }
