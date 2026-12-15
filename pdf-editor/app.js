@@ -3,7 +3,7 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
 const { PDFDocument, rgb, StandardFonts, degrees, LineCapStyle, BlendMode,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = window.PDFLib;
 
-const APP_VERSION = 8; /* Version 8 = Leckortungs-App v56: Schriftgröße wird aus dem PDF abgeleitet (Basis: Editor v7) */
+const APP_VERSION = 9; /* Version 9 = Leckortungs-App v57: „Größe dieses Texts“ auch per Touch erreichbar; Version 8 = Leckortungs-App v56: Schriftgröße wird aus dem PDF abgeleitet (Basis: Editor v7) */
 const STATE_V = 8; // Version des gespeicherten Bearbeitungsstands (v8: Feld-Schriftgrößen älterer Stände bleiben bei 11 pt)
 /* Integration Leckortungs-App: läuft im iframe; Export/Öffnen laufen per postMessage über die App (saveFiles). */
 const EMBED = window.parent !== window;
@@ -1333,7 +1333,8 @@ function startEdit(o, p, target) {
     if (chips) { chips.style.left = pt(o.mode === "free" ? o.x : o.box.l); chips.style.top = `calc(${ta.style.top} - 40px)`; }
   };
   const onInput = () => { o.text = ta.value; place(); composeSoon(p); };
-  editing.place = place;
+  const placeAll = () => { place(); placeSizeBar(); };
+  editing.place = placeAll;
   ta.addEventListener("input", onInput);
   ta.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); finishEdit(); }
@@ -1344,10 +1345,22 @@ function startEdit(o, p, target) {
       if (nxt) activateTarget(nxt.p, nxt.t);
     }
   });
-  ta.addEventListener("blur", () => { if (editing && editing.ta === ta) setTimeout(() => { if (editing && editing.ta === ta && document.activeElement !== ta) finishEdit(); }, 0); });
-  place();
+  ta.addEventListener("blur", () => { if (editing && editing.ta === ta) setTimeout(() => {
+    if (!(editing && editing.ta === ta) || document.activeElement === ta) return;
+    // v57: Fokus auf „Schreiben ▾“ oder ins Popup (z. B. A−/A+) beendet die Bearbeitung nicht – der Text bleibt in Bearbeitung,
+    // damit „Größe dieses Texts“ erscheint. Der Fokus geht zurück in den Text.
+    const ae = document.activeElement;
+    if (ae && ae !== document.body && ae.closest && (ae.closest("#bWrite") || ae.closest("#pop") || ae.closest("#sizebar"))) {
+      try { ta.focus({ preventScroll: true }); } catch (e) { ta.focus(); }
+      if (document.activeElement === ta) return;
+    }
+    finishEdit();
+  }, 0); });
+  placeAll();
   ensureVisible(p, o.mode === "free" ? o.x : o.box.l, o.mode === "line" ? o.lineY : o.mode === "cell" ? o.box.t : o.base);
   ta.focus({ preventScroll: true });
+  placeSizeBar();
+  setTimeout(() => { if (editing && editing.ta === ta) placeSizeBar(); }, 350); // nach Zoom/Scroll erneut ausrichten
   try { const n = ta.value.length; ta.setSelectionRange(n, n); } catch (e) {}
   refreshPop();
 }
@@ -1364,6 +1377,7 @@ function finishEdit(silent) {
   if (!editing) return;
   const { o, p, ta, el, chips, before } = editing;
   editing = null; lastFinish = Date.now();
+  hideSizeBar();
   o.text = ta.value;
   ta.remove(); if (chips) chips.remove();
   composeSoon(p);
@@ -1485,6 +1499,71 @@ function setTool(t) {
   composeSoon();
   refreshPop();
 }
+/* v57: Größen-Leiste „A− 9,5 pt A+“ direkt am bearbeiteten Text.
+   Auf dem iPhone liegt „Schreiben ▾“ unten und ist bei offener Tastatur verdeckt; die Leiste bleibt im sichtbaren Bereich
+   (visualViewport), über oder unter dem Text, ohne ihn zu verdecken. Tippen darauf nimmt dem Text den Fokus nicht. */
+const sizeBar = document.createElement("div");
+sizeBar.id = "sizebar"; sizeBar.hidden = true;
+sizeBar.innerHTML = '<button type="button" data-d="-1" aria-label="Text kleiner">A−</button><span class="szv"></span><button type="button" data-d="1" aria-label="Text größer">A+</button>';
+document.body.appendChild(sizeBar);
+for (const b of sizeBar.querySelectorAll("button")) {
+  b.addEventListener("pointerdown", (e) => e.preventDefault());
+  b.addEventListener("mousedown", (e) => e.preventDefault());
+  b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!editing) return;
+    const o = editing.o, d = +b.dataset.d;
+    o.size = d > 0 ? Math.min(48, o.size + 1) : Math.max(5, o.size - 1);
+    editing.place(); composeSoon(editing.p); refreshPop();
+    if (document.activeElement !== editing.ta) { try { editing.ta.focus({ preventScroll: true }); } catch (er) {} }
+  });
+}
+sizeBar.addEventListener("pointerdown", (e) => e.preventDefault());
+function hideSizeBar() { sizeBar.hidden = true; }
+let keepT = null;
+function keepEditedVisible() { // nach Größenänderung (Tastatur auf/zu) den bearbeiteten Text im Viewer halten
+  clearTimeout(keepT);
+  keepT = setTimeout(() => {
+    if (!editing) return;
+    const { ta } = editing, tr = ta.getBoundingClientRect(), vr = viewer.getBoundingClientRect();
+    const vv = window.visualViewport, visTop = Math.max(vr.top, vv ? vv.offsetTop : 0), visBot = Math.min(vr.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight);
+    const need = sizeBar.offsetHeight + 16;
+    if (tr.bottom > visBot - 4) viewer.scrollTop += tr.bottom - (visBot - 12);
+    else if (tr.top < visTop + need) viewer.scrollTop -= (visTop + need) - tr.top;
+    placeSizeBar();
+  }, 60);
+}
+function placeSizeBar() {
+  if (!editing) { hideSizeBar(); return; }
+  const { o, ta } = editing;
+  sizeBar.hidden = false;
+  sizeBar.querySelector(".szv").textContent = (Math.round(o.size * 10) / 10) + " pt";
+  const vv = window.visualViewport;
+  const vt = vv ? vv.offsetTop : 0, vl = vv ? vv.offsetLeft : 0;
+  const vh = vv ? vv.height : window.innerHeight, vw = vv ? vv.width : window.innerWidth;
+  const tr = ta.getBoundingClientRect();
+  const bw = sizeBar.offsetWidth, bh = sizeBar.offsetHeight, gap = 8, m = 6;
+  // sichtbarer Bereich = visualViewport, begrenzt auf den Viewer (Kopfzeile und Werkzeugleiste ausgespart)
+  const vr = viewer.getBoundingClientRect();
+  const topMin = Math.max(vt, vr.top) + m, botMax = Math.min(vt + vh, vr.bottom) - m;
+  let top;
+  if (tr.top - gap - bh >= topMin) top = tr.top - gap - bh;            // über dem Text
+  else if (tr.bottom + gap + bh <= botMax) top = tr.bottom + gap;       // sonst darunter
+  else top = (tr.top - topMin >= botMax - tr.bottom) ? topMin : botMax - bh; // sonst an den Rand des sichtbaren Bereichs
+  top = clamp(top, topMin, Math.max(topMin, botMax - bh));
+  let left = tr.left + tr.width / 2 - bw / 2;
+  // sehr wenig Höhe (z. B. iPhone quer mit Tastatur): Leiste neben den Text, wenn sie ihn sonst verdecken würde
+  const hits = (tp, lf) => !(tp + bh <= tr.top + 0.5 || tp >= tr.bottom - 0.5 || lf + bw <= tr.left || lf >= tr.right);
+  if (hits(top, left)) {
+    const side = tr.right + gap + bw <= vl + vw - m ? tr.right + gap : (tr.left - gap - bw >= vl + m ? tr.left - gap - bw : null);
+    if (side != null) { left = side; top = clamp(tr.top + tr.height / 2 - bh / 2, topMin, Math.max(topMin, botMax - bh)); }
+  }
+  left = clamp(left, vl + m, Math.max(vl + m, vl + vw - bw - m));
+  sizeBar.style.top = Math.round(top) + "px"; sizeBar.style.left = Math.round(left) + "px";
+}
+if (window.visualViewport) { visualViewport.addEventListener("resize", () => keepEditedVisible()); visualViewport.addEventListener("scroll", () => placeSizeBar()); }
+window.addEventListener("resize", () => keepEditedVisible());
+viewer.addEventListener("scroll", () => { if (editing) requestAnimationFrame(placeSizeBar); }, { passive: true });
 const pop = $("#pop");
 let popKind = null;
 function closePop() { popKind = null; pop.classList.remove("open"); }
@@ -1497,6 +1576,10 @@ function openPop(kind, anchor) {
   if (r.top > window.innerHeight / 2) { pop.style.top = ""; pop.style.bottom = (window.innerHeight - r.top + 8) + "px"; }
   else { pop.style.bottom = ""; pop.style.top = (r.bottom + 8) + "px"; }
 }
+// v57: Beim Bearbeiten eines Texts darf der Tipp auf „Schreiben ▾“ den Fokus nicht aus dem Text nehmen (sonst endet die
+// Bearbeitung vor dem Öffnen des Popups und „Größe dieses Texts“ fehlt – auf dem Tablet per Touch reproduziert).
+$("#bWrite").addEventListener("pointerdown", (e) => { if (editing && tool === "write") e.preventDefault(); });
+$("#bWrite").addEventListener("mousedown", (e) => { if (editing && tool === "write") e.preventDefault(); });
 $("#bWrite").onclick = (e) => {
   if (tool === "write") { popKind === "write" ? closePop() : openPop("write", e.currentTarget); }
   else { setTool("write"); closePop(); }
