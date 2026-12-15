@@ -1099,6 +1099,25 @@
       .toast { max-width: calc(100vw - 24px - var(--sal) - var(--sar)); }
     }
 
+    /* Version 58: Notiz als Rich-Text-Feld (contenteditable) */
+    .rich { display: block; width: 100%; box-sizing: border-box; position: relative; border: 1px solid transparent; background: #f7f9fb; border-radius: 6px; padding: 8px 10px; font-size: 16px; line-height: 1.4; color: var(--text); text-align: left; min-height: 88px; max-height: 60vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; outline: none; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; -webkit-tap-highlight-color: transparent; }
+    .rich:focus { border-color: var(--blue); background: #fff; box-shadow: 0 0 0 3px rgba(26,95,173,.15); }
+    .rich.is-empty::before { content: attr(placeholder); color: #9aa3af; position: absolute; pointer-events: none; }
+    .rich[aria-readonly="true"] { opacity: .8; }
+    .rich b, .rich strong { font-weight: 700; }
+    .rich-foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 2px; }
+    .rich-foot .char-count { margin-left: auto; }
+    .rich-bar { display: inline-flex; gap: 6px; }
+    .rich-btn { min-width: 40px; min-height: 40px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--blue); font-size: 17px; font-weight: 600; padding: 0 10px; cursor: pointer; touch-action: manipulation; }
+    .rich-btn:active { background: var(--blue-light); }
+    .ta-richbar { padding: 8px max(16px, var(--sar)) 4px max(16px, var(--sal)); border-bottom: 1px solid var(--line); }
+    .ta-richbar[hidden] { display: none; }
+    .ta-big.ta-big-rich { overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; border: 0; border-radius: 0; background: #fff; max-height: none; box-shadow: none; padding: 16px max(16px, var(--sar)) 16px max(16px, var(--sal)); font-size: 20px; line-height: 1.5; }
+    .ta-big.ta-big-rich:focus { box-shadow: none; }
+    .ta-wrap > .rich { padding-right: 44px; padding-bottom: 36px; }
+    .ta-wrap > .rich[aria-readonly="true"] ~ .ta-exp { display: none; }
+    @media print { .rich-bar { display: none !important; } }
+
     /* Version 28: Vergrößern-Icon an mehrzeiligen Textfeldern + Vollbild-Editor */
     .ta-wrap { position: relative; width: 100%; min-width: 0; }
     .ta-wrap > textarea { display: block; resize: none !important; padding-right: 44px; padding-bottom: 36px; }
@@ -1248,7 +1267,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 57; /* Version 57 */
+    const APP_VERSION = 58; /* Version 58 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1501,6 +1520,288 @@
       };
     }
 
+    /* ================= Version 58: Notiz mit Fett / Kursiv / Unterstrichen =================
+       Speicherformat (abwärtskompatibel):
+         m.notiz      = reiner Text (wie bisher: Zeilen mit \n) – Suche, Server, EasyTec-Zähler, alte Sicherungen, Textbausteine
+         m.notizHtml  = OPTIONAL, bereinigtes HTML, nur <b>, <i>, <u> und <br> (eine Zeile = Text zwischen <br>); steht nur da,
+                        wenn wirklich etwas formatiert ist. Passt es nicht zu m.notiz (z. B. nur notiz in einer Sicherungsdatei
+                        geändert), gilt der reine Text; ist m.notiz leer, gilt notizHtml.
+       Die Notiz kommt weiterhin NIE in die PDFs; nur die Word-Datei (Notizen.docx) übernimmt die Formatierung. */
+    const RICH_BLOCK_RE = /^(DIV|P|LI|UL|OL|H[1-6]|BLOCKQUOTE|PRE|SECTION|ARTICLE|TABLE|TBODY|THEAD|TR|TD|TH|FIGURE|HEADER|FOOTER)$/;
+    const RICH_SKIP_RE = /^(SCRIPT|STYLE|HEAD|TITLE|META|LINK|NOSCRIPT|TEMPLATE|SVG|IFRAME|OBJECT|IMG|CANVAS|VIDEO|AUDIO)$/;
+    function richFmtOf(el, f) {
+      const t = el.tagName;
+      let b = f.b, i = f.i, u = f.u;
+      if (t === "B" || t === "STRONG") b = true;
+      if (t === "I" || t === "EM" || t === "CITE") i = true;
+      if (t === "U" || t === "INS") u = true;
+      const st = el.style;
+      if (st) {
+        const w = String(st.fontWeight || "").toLowerCase();
+        if (w === "bold" || w === "bolder" || +w >= 600) b = true;
+        else if (w === "normal" || w === "lighter" || (+w > 0 && +w < 600)) b = false;
+        const fs = String(st.fontStyle || "").toLowerCase();
+        if (fs === "italic" || fs === "oblique") i = true; else if (fs === "normal") i = false;
+        const td = String(st.textDecorationLine || st.textDecoration || "").toLowerCase();
+        if (td.indexOf("underline") >= 0) u = true; else if (td === "none") u = false;
+      }
+      return { b, i, u, pre: f.pre || t === "PRE" };
+    }
+    /* Zeilenmodell: [[{t, b, i, u}, …], …] – eine Zeile = Array von Läufen. collapse = HTML-Leerraum zusammenfassen (Einfügen). */
+    function richLines(root, collapse) {
+      const lines = [[]];
+      let pend = false;
+      const last = () => lines[lines.length - 1];
+      const nl = () => { lines.push([]); pend = false; };
+      const addText = (s, f) => {
+        s = String(s).replace(/\r\n?/g, "\n").replace(/[\u200b\ufeff]/g, "").replace(/\u00a0/g, " ");
+        if (collapse && !f.pre) s = s.replace(/[ \t\n\f]+/g, " ");
+        s.split("\n").forEach((p, k) => {
+          if (k) nl();
+          if (p === "") return;
+          if (pend) nl();
+          const L = last(), prev = L[L.length - 1];
+          if (prev && prev.b === !!f.b && prev.i === !!f.i && prev.u === !!f.u) prev.t += p;
+          else L.push({ t: p, b: !!f.b, i: !!f.i, u: !!f.u });
+        });
+      };
+      const walk = (n, f) => {
+        if (n.nodeType === 3) { addText(n.nodeValue, f); return; }
+        if (n.nodeType !== 1 && n.nodeType !== 11) return;
+        let nf = f, block = false;
+        if (n.nodeType === 1) {
+          const t = n.tagName;
+          if (RICH_SKIP_RE.test(t)) return;
+          if (t === "BR") {
+            const p = n.parentNode;
+            const placeholder = !n.nextSibling && p && (p === root || RICH_BLOCK_RE.test(p.tagName));
+            if (!placeholder) nl();
+            return;
+          }
+          if (n.style && n.style.display === "none") return;
+          block = RICH_BLOCK_RE.test(t) && n !== root;
+          if (block && (last().length || pend)) nl();
+          nf = richFmtOf(n, f);
+        }
+        for (let c = n.firstChild; c; c = c.nextSibling) walk(c, nf);
+        if (block) pend = true;
+      };
+      walk(root, { b: false, i: false, u: false, pre: false });
+      if (collapse) lines.forEach((L) => {
+        if (L.length) { L[0].t = L[0].t.replace(/^ +/, ""); L[L.length - 1].t = L[L.length - 1].t.replace(/ +$/, ""); }
+        for (let k = L.length - 1; k >= 0; k--) if (L[k].t === "") L.splice(k, 1);
+      });
+      return lines;
+    }
+    function richPlain(lines) { return lines.map((l) => l.map((r) => r.t).join("")).join("\n"); }
+    function richHasFmt(lines) { return lines.some((l) => l.some((r) => r.b || r.i || r.u)); }
+    function richRunHtml(r) {
+      let h = escapeHtml(r.t);
+      if (r.u) h = "<u>" + h + "</u>";
+      if (r.i) h = "<i>" + h + "</i>";
+      if (r.b) h = "<b>" + h + "</b>";
+      return h;
+    }
+    function richHtml(lines) { return lines.map((l) => l.map(richRunHtml).join("")).join("<br>"); }
+    function richEditorHtml(lines) {
+      if (!lines.length || (lines.length === 1 && !lines[0].length)) return "";
+      return lines.map((l) => (l.length ? "<div>" + l.map(richRunHtml).join("") + "</div>" : "<div><br></div>")).join("");
+    }
+    function richParse(html, collapse) {
+      try {
+        const d = new DOMParser().parseFromString("<!doctype html><html><body>" + String(html) + "</body></html>", "text/html");
+        return richLines(d.body, !!collapse);
+      } catch (e) { return plainToLines(String(html).replace(/<[^>]*>/g, "")); }
+    }
+    function plainToLines(s) {
+      return String(s == null ? "" : s).replace(/\r\n?/g, "\n").split("\n").map((t) => (t === "" ? [] : [{ t, b: false, i: false, u: false }]));
+    }
+    /* Zeilen der Notiz eines Mitarbeiter-Objekts (formatiert, wenn notizHtml zum Text passt) */
+    function notizLines(m) {
+      const plain = String(m && m.notiz != null ? m.notiz : "").replace(/\r\n?/g, "\n");
+      const h = m && typeof m.notizHtml === "string" ? m.notizHtml : "";
+      if (h) {
+        const ls = richParse(h, false);
+        const hp = richPlain(ls);
+        if (!plain || hp === plain || hp.replace(/\s+$/, "") === plain.replace(/\s+$/, "")) return ls;
+      }
+      return plainToLines(plain);
+    }
+    /* Notiz speichern: reiner Text immer, HTML nur bei echter Formatierung */
+    function notizStore(m, lines) {
+      m.notiz = richPlain(lines);
+      if (richHasFmt(lines)) m.notizHtml = richHtml(lines); else delete m.notizHtml;
+    }
+    /* beim Laden (migrateAuftrag): alte Notizen bleiben unverändert; notizHtml wird bereinigt oder verworfen */
+    function notizNormalize(m) {
+      if (!m || typeof m !== "object" || !("notizHtml" in m)) return;
+      if (typeof m.notizHtml === "string" && m.notizHtml && notizLinesUseHtml(m)) {
+        const ls = richParse(m.notizHtml, false);
+        if (!m.notiz) m.notiz = richPlain(ls);
+        if (richHasFmt(ls)) { m.notizHtml = richHtml(ls); return; }
+      }
+      delete m.notizHtml;
+    }
+    function notizLinesUseHtml(m) { /* true, wenn notizHtml zum Text passt (oder der Text leer ist) */
+      const ls = richParse(m.notizHtml, false), hp = richPlain(ls), plain = String(m.notiz || "").replace(/\r\n?/g, "\n");
+      return !plain || hp === plain || hp.replace(/\s+$/, "") === plain.replace(/\s+$/, "");
+    }
+
+    /* ---- Bearbeitungsfeld (contenteditable) mit textarea-ähnlicher Schnittstelle ---- */
+    function richPrefixLen(el, node, off) {
+      const rg = document.createRange();
+      rg.setStart(el, 0);
+      rg.setEnd(node, off);
+      return richPlain(richLines(rg.cloneContents()));
+    }
+    function richPrefixLength(el, node, off) { return richPrefixLen(el, node, off).length; }
+    function richSelOffsets(el) {
+      const sel = window.getSelection && window.getSelection();
+      if (!sel || !sel.rangeCount) return null;
+      const r = sel.getRangeAt(0);
+      if (!el.contains(r.startContainer) || !el.contains(r.endContainer)) return null;
+      return { start: richPrefixLength(el, r.startContainer, r.startOffset), end: richPrefixLength(el, r.endContainer, r.endOffset), range: r.cloneRange() };
+    }
+    function richPointAt(el, target) {
+      const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const nodes = [];
+      for (let n = tw.nextNode(); n; n = tw.nextNode()) nodes.push(n);
+      if (!nodes.length || target >= el.value.length) return null;
+      let lo = 0, hi = nodes.length - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (richPrefixLength(el, nodes[mid], nodes[mid].length) >= target) hi = mid; else lo = mid + 1; }
+      const tn = nodes[lo];
+      let a = 0, b = tn.length;
+      while (a < b) { const mid = (a + b) >> 1; if (richPrefixLength(el, tn, mid) >= target) b = mid; else a = mid + 1; }
+      return { node: tn, offset: a };
+    }
+    function richSyncEmpty(el) { el.classList.toggle("is-empty", richPlain(richLines(el)) === ""); }
+    function richSetLines(el, lines) { el.innerHTML = richEditorHtml(lines); richSyncEmpty(el); }
+    function richFormat(el, cmd) {
+      if (!el || el.readOnly) return false;
+      el.focus({ preventScroll: true });
+      let ok = false;
+      try { ok = document.execCommand(cmd, false, null); } catch (e) {}
+      richSyncEmpty(el);
+      return ok;
+    }
+    /* Zeilen an der Cursorposition einfügen (Einfügen aus der Zwischenablage, Textbausteine) */
+    function richInsertLines(el, lines) {
+      const html = richHtml(lines);
+      el.focus({ preventScroll: true });
+      if (html === "") return;
+      let done = false;
+      try { done = document.execCommand("insertHTML", false, html); } catch (e) {}
+      if (!done) {
+        const sel = window.getSelection();
+        let rg = sel && sel.rangeCount && el.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0) : null;
+        if (!rg) { rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); }
+        rg.deleteContents();
+        const frag = document.createDocumentFragment();
+        lines.forEach((l, k) => {
+          if (k) frag.appendChild(document.createElement("br"));
+          l.forEach((r) => {
+            let node = document.createTextNode(r.t);
+            if (r.u) { const x = document.createElement("u"); x.appendChild(node); node = x; }
+            if (r.i) { const x = document.createElement("i"); x.appendChild(node); node = x; }
+            if (r.b) { const x = document.createElement("b"); x.appendChild(node); node = x; }
+            frag.appendChild(node);
+          });
+        });
+        const lastNode = frag.lastChild;
+        rg.insertNode(frag);
+        if (lastNode) { rg.setStartAfter(lastNode); rg.collapse(true); }
+        if (sel) { sel.removeAllRanges(); sel.addRange(rg); }
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      richCleanStyles(el);
+      richSyncEmpty(el);
+    }
+    /* WebKit/Blink hängen beim Einfügen gern geerbte Inline-Stile (Schrift, Farbe …) an → nur Fett/Kursiv/Unterstrichen behalten */
+    function richCleanStyles(el) {
+      el.querySelectorAll("[style]").forEach((x) => {
+        const st = x.style, fw = st.fontWeight, fs = st.fontStyle, td = st.textDecorationLine || st.textDecoration;
+        x.removeAttribute("style");
+        if (fw) x.style.fontWeight = fw;
+        if (fs) x.style.fontStyle = fs;
+        if (td) x.style.textDecoration = td;
+        if (!x.getAttribute("style")) x.removeAttribute("style");
+      });
+    }
+    function richInstall(el) {
+      if (!el || el.__rich) return el;
+      el.__rich = true;
+      let ro = false, dis = false;
+      const syncEditable = () => { el.setAttribute("contenteditable", ro || dis ? "false" : "true"); el.setAttribute("aria-readonly", ro || dis ? "true" : "false"); };
+      Object.defineProperties(el, {
+        value: { configurable: true, get() { return richPlain(richLines(el)); }, set(v) { richSetLines(el, plainToLines(v)); } },
+        selectionStart: { configurable: true, get() { const o = richSelOffsets(el); return o ? o.start : el.value.length; } },
+        selectionEnd: { configurable: true, get() { const o = richSelOffsets(el); return o ? o.end : el.value.length; } },
+        readOnly: { configurable: true, get() { return ro; }, set(v) { ro = !!v; syncEditable(); } },
+        disabled: { configurable: true, get() { return dis; }, set(v) { dis = !!v; syncEditable(); } }
+      });
+      el.setSelectionRange = (s, e) => {
+        const sel = window.getSelection();
+        if (!sel) return;
+        const rg = document.createRange();
+        const a = richPointAt(el, s), b = s === e ? a : richPointAt(el, e);
+        if (a && b) { rg.setStart(a.node, a.offset); rg.setEnd(b.node, b.offset); }
+        else { rg.selectNodeContents(el); rg.collapse(false); }
+        sel.removeAllRanges(); sel.addRange(rg);
+      };
+      try { document.execCommand("defaultParagraphSeparator", false, "div"); } catch (e) {}
+      richSyncEmpty(el);
+      el.addEventListener("input", () => richSyncEmpty(el));
+      el.addEventListener("keydown", (e) => {
+        if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return;
+        const k = String(e.key || "").toLowerCase();
+        const cmd = k === "b" ? "bold" : k === "i" ? "italic" : k === "u" ? "underline" : "";
+        if (!cmd) return;
+        e.preventDefault();
+        richFormat(el, cmd);
+      });
+      /* Einfügen: fremde Stile/HTML entfernen, nur Fett/Kursiv/Unterstrichen und Zeilenstruktur behalten */
+      el.addEventListener("paste", (e) => {
+        const cd = e.clipboardData;
+        if (!cd) return;
+        e.preventDefault();
+        const html = cd.getData("text/html"), txt = cd.getData("text/plain");
+        let lines = html && /<[a-z]/i.test(html) ? richParse(html, true) : null;
+        if (!lines || (!richPlain(lines).trim() && txt)) lines = plainToLines(txt);
+        richInsertLines(el, lines);
+      });
+      el.addEventListener("dragstart", () => { el.__dragInt = true; });
+      el.addEventListener("dragend", () => { el.__dragInt = false; });
+      el.addEventListener("drop", (e) => {
+        if (el.__dragInt) { el.__dragInt = false; return; }
+        e.preventDefault();
+        const dt = e.dataTransfer;
+        const txt = dt ? dt.getData("text/plain") : "";
+        if (!txt) return;
+        let rg = null;
+        if (document.caretRangeFromPoint) rg = document.caretRangeFromPoint(e.clientX, e.clientY);
+        else if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(e.clientX, e.clientY); if (p) { rg = document.createRange(); rg.setStart(p.offsetNode, p.offset); rg.collapse(true); } }
+        const sel = window.getSelection();
+        if (rg && sel && el.contains(rg.startContainer)) { sel.removeAllRanges(); sel.addRange(rg); }
+        richInsertLines(el, plainToLines(txt));
+      });
+      return el;
+    }
+    /* Format-Knöpfe (F / K / U) – verlieren den Fokus nicht, damit die Auswahl bleibt (iPhone/iPad/Android ohne Formatmenü) */
+    function richBarHtml() {
+      return '<div class="rich-bar" role="toolbar" aria-label="Textformat">'
+        + '<button type="button" class="rich-btn" data-rich-cmd="bold" aria-label="Fett" title="Fett (⌘B)"><b>F</b></button>'
+        + '<button type="button" class="rich-btn" data-rich-cmd="italic" aria-label="Kursiv" title="Kursiv (⌘I)"><i>K</i></button>'
+        + '<button type="button" class="rich-btn" data-rich-cmd="underline" aria-label="Unterstrichen" title="Unterstrichen (⌘U)"><u>U</u></button></div>';
+    }
+    function richBindBar(bar, getEl) {
+      bar.querySelectorAll("[data-rich-cmd]").forEach((b) => {
+        const keep = (e) => e.preventDefault();
+        b.addEventListener("pointerdown", keep);
+        b.addEventListener("mousedown", keep);
+        b.addEventListener("click", (e) => { e.preventDefault(); const el = getEl(); if (el) richFormat(el, b.getAttribute("data-rich-cmd")); });
+      });
+    }
+
     function freshMitarbeiter() {
       return {
         startzeit: "",
@@ -1549,6 +1850,8 @@
         contentHash: a.contentHash || null
       };
       if (!Array.isArray(out.mitarbeiter.artikel)) out.mitarbeiter.artikel = freshMitarbeiter().artikel;
+      /* Version 58: Notiz mit Formatierung (notizHtml) prüfen/bereinigen; reine Text-Notizen bleiben unverändert */
+      notizNormalize(out.mitarbeiter);
       /* Version 24: Anrede "Herrn" → "Herr" */
       if (out.meta.anrede === "Herrn") out.meta.anrede = "Herr";
       if (out.meta.anrede === "Herrn und Frau") out.meta.anrede = "Herr und Frau";
@@ -2333,6 +2636,7 @@
     function mitInput(id, type, placeholder, isArea) {
       const val = current.mitarbeiter[id] == null ? "" : current.mitarbeiter[id];
       const ph = placeholder ? ` placeholder="${attr(placeholder)}"` : "";
+      if (id === "notiz" && isArea) return `<div id="mit-notiz" class="rich" data-mit="notiz" data-rich="1" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Notiz" spellcheck="true" autocapitalize="sentences"${ph}>${richEditorHtml(notizLines(current.mitarbeiter))}</div>`;
       if (isArea) return `<textarea id="mit-${id}" data-mit="${id}"${ph}>${escapeHtml(val)}</textarea>`;
       return `<input type="${type}" id="mit-${id}" data-mit="${id}" value="${attr(val)}"${ph} />`;
     }
@@ -2343,7 +2647,7 @@
         <div class="card">
           <div class="row"><label class="lbl" for="mit-startzeit">Startzeit</label>${mitInput("startzeit", "datetime-local")}</div>
           <div class="row"><label class="lbl" for="mit-endzeit">Endzeit</label>${mitInput("endzeit", "datetime-local")}</div>
-          <div class="row label-top"><label class="lbl" for="mit-notiz">Notiz</label><div class="field-with-count">${mitInput("notiz", "text", ph, true)}<span class="char-count" id="notizCount" aria-live="polite"></span></div></div>
+          <div class="row label-top"><label class="lbl" for="mit-notiz">Notiz</label><div class="field-with-count">${mitInput("notiz", "text", ph, true)}<div class="rich-foot">${richBarHtml()}<span class="char-count" id="notizCount" aria-live="polite"></span></div></div></div>
           <div class="row label-top"><label class="lbl" for="mit-ausgefArbeiten">ausgef. Arbeiten</label>${mitInput("ausgefArbeiten", "text", ph, true)}</div>
           <div class="row label-top"><label class="lbl" for="mit-textFolgeauftrag">Text Folge-Auftrag</label>${mitInput("textFolgeauftrag", "text", ph, true)}</div>
         </div>`;
@@ -2521,10 +2825,13 @@
         el.addEventListener("input", handler);
         el.addEventListener("change", handler);
       });
+      main.querySelectorAll("[data-rich]").forEach((el) => richInstall(el));
+      main.querySelectorAll(".rich-bar").forEach((bar) => richBindBar(bar, () => document.getElementById("mit-notiz")));
       main.querySelectorAll("[data-mit]").forEach((el) => {
         const ev = el.type === "checkbox" ? "change" : "input";
         el.addEventListener(ev, () => {
-          current.mitarbeiter[el.getAttribute("data-mit")] = el.type === "checkbox" ? el.checked : el.value;
+          if (el.__rich && el.getAttribute("data-mit") === "notiz") notizStore(current.mitarbeiter, richLines(el));
+          else current.mitarbeiter[el.getAttribute("data-mit")] = el.type === "checkbox" ? el.checked : el.value;
           persistCurrent();
         });
       });
@@ -3391,7 +3698,7 @@
         abgeschlossenAm: a.abgeschlossenAm || null,
         meta: JSON.parse(JSON.stringify(a.meta || {})),
         values: JSON.parse(JSON.stringify(a.values || {})),
-        mitarbeiter: JSON.parse(JSON.stringify(a.mitarbeiter || {})),
+        mitarbeiter: (() => { const mm = JSON.parse(JSON.stringify(a.mitarbeiter || {})); delete mm.notizHtml; return mm; })(), /* v58: Server bekommt weiterhin nur den reinen Notiz-Text */
         photos
       };
     }
@@ -4755,8 +5062,10 @@
       return String(s == null ? "" : s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g, "")
         .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     }
-    function docxRun(text) {
-      return String(text).split("\t").map((seg, i) => (i ? "<w:r><w:tab/></w:r>" : "") + (seg === "" ? "" : '<w:r><w:t xml:space="preserve">' + xmlEsc(seg) + "</w:t></w:r>")).join("");
+    function docxRun(text, fmt) {
+      /* v58: fmt = { b, i, u } → <w:rPr><w:b/><w:i/><w:u w:val="single"/></w:rPr> (Reihenfolge laut OOXML-Schema) */
+      const rpr = fmt && (fmt.b || fmt.i || fmt.u) ? "<w:rPr>" + (fmt.b ? "<w:b/>" : "") + (fmt.i ? "<w:i/>" : "") + (fmt.u ? '<w:u w:val="single"/>' : "") + "</w:rPr>" : "";
+      return String(text).split("\t").map((seg, i) => (i ? "<w:r>" + rpr + "<w:tab/></w:r>" : "") + (seg === "" ? "" : "<w:r>" + rpr + '<w:t xml:space="preserve">' + xmlEsc(seg) + "</w:t></w:r>")).join("");
     }
     function buildNotizenDocx() {
       const meta = current.meta || {};
@@ -4769,7 +5078,7 @@
       if (meta.kunde) paras.push("<w:p>" + docxRun("Kunde: " + meta.kunde) + "</w:p>");
       paras.push("<w:p>" + docxRun("Datum: " + datum) + "</w:p>");
       paras.push("<w:p/>");
-      String(m.notiz || "").replace(/\r\n?/g, "\n").split("\n").forEach((ln) => { paras.push("<w:p>" + docxRun(ln) + "</w:p>"); });
+      notizLines(m).forEach((ln) => { paras.push("<w:p>" + ln.map((r) => docxRun(r.t, r)).join("") + "</w:p>"); });
       const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
       const doc = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document ' + NS + "><w:body>" + paras.join("")
         + '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1417" w:right="1417" w:bottom="1134" w:left="1417" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>';
@@ -6970,11 +7279,12 @@
       if (o) return o;
       o = document.createElement("div");
       o.id = "taOverlay"; o.className = "ta-overlay"; o.setAttribute("role", "dialog"); o.setAttribute("aria-modal", "true"); o.setAttribute("aria-labelledby", "taTitle");
-      o.innerHTML = `<div class="ta-head"><button type="button" class="ta-ico" id="taShrink" aria-label="Verkleinern" title="Verkleinern">${ICO_SHRINK}</button><div class="ta-title" id="taTitle"></div><button type="button" class="btn ta-done" id="taDone">Fertig</button></div><textarea id="taBig" class="ta-big" aria-labelledby="taTitle"></textarea><div class="ta-foot" id="taCount"></div>`;
+      o.innerHTML = `<div class="ta-head"><button type="button" class="ta-ico" id="taShrink" aria-label="Verkleinern" title="Verkleinern">${ICO_SHRINK}</button><div class="ta-title" id="taTitle"></div><button type="button" class="btn ta-done" id="taDone">Fertig</button></div><div class="ta-richbar" id="taRichBar" hidden>${richBarHtml()}</div><textarea id="taBig" class="ta-big" aria-labelledby="taTitle"></textarea><div class="ta-foot" id="taCount"></div>`;
       document.body.appendChild(o);
       document.getElementById("taShrink").addEventListener("click", closeTaEditor);
       document.getElementById("taDone").addEventListener("click", closeTaEditor);
       document.getElementById("taBig").addEventListener("input", updateTaCount);
+      richBindBar(o.querySelector("#taRichBar"), () => { const b = document.getElementById("taBig"); return b && b.__rich ? b : null; });
       o.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); closeTaEditor(); } });
       const fit = () => {
         const vv = window.visualViewport;
@@ -6994,15 +7304,37 @@
       el.className = "ta-foot" + (n >= NOTIZ_LIMIT ? " over" : (n >= NOTIZ_WARN ? " warn" : ""));
       el.innerHTML = n + " / " + NOTIZ_LIMIT + (n > NOTIZ_LIMIT ? '<span class="char-hint">EasyTec-Limit überschritten</span>' : "");
     }
+    /* v58: für Notiz (Rich-Text) wird im Vollbild-Editor das Textarea gegen ein contenteditable getauscht (und zurück) */
+    function taBigFor(ta) {
+      const o = taOverlayEl();
+      const cur = document.getElementById("taBig");
+      const wantRich = !!(ta && ta.__rich);
+      if (wantRich && !cur.__rich) {
+        if (!o.__bigRich) {
+          const r = document.createElement("div");
+          r.id = "taBig"; r.className = "ta-big ta-big-rich rich"; r.setAttribute("contenteditable", "true"); r.setAttribute("role", "textbox");
+          r.setAttribute("aria-multiline", "true"); r.setAttribute("aria-labelledby", "taTitle"); r.setAttribute("spellcheck", "true"); r.setAttribute("autocapitalize", "sentences");
+          richInstall(r);
+          r.addEventListener("input", updateTaCount);
+          o.__bigRich = r;
+        }
+        o.__bigTa = cur;
+        cur.replaceWith(o.__bigRich);
+        return o.__bigRich;
+      }
+      if (!wantRich && cur.__rich) { cur.replaceWith(o.__bigTa); return o.__bigTa; }
+      return cur;
+    }
     function openTaEditor(ta) {
       if (!ta || ta.disabled) return;
       const o = taOverlayEl();
       taTarget = ta;
       document.getElementById("taTitle").textContent = taLabelOf(ta);
-      const big = document.getElementById("taBig");
-      big.value = ta.value;
-      big.placeholder = ta.getAttribute("placeholder") || "";
+      const big = taBigFor(ta);
+      if (ta.__rich) richSetLines(big, richLines(ta)); else big.value = ta.value;
+      if (big.__rich) big.setAttribute("placeholder", ta.getAttribute("placeholder") || ""); else big.placeholder = ta.getAttribute("placeholder") || "";
       big.readOnly = !!ta.readOnly;
+      o.querySelector("#taRichBar").hidden = !ta.__rich;
       o.classList.add("open");
       document.body.style.overflow = "hidden";
       o.__fit();
@@ -7019,7 +7351,14 @@
       o.classList.remove("open");
       document.body.style.overflow = "";
       taTarget = null;
-      if (ta && ta.isConnected && ta.value !== big.value) {
+      if (ta && ta.isConnected && ta.__rich && big.__rich) {
+        const bl = richLines(big);
+        if (richPlain(bl) !== ta.value || richHtml(bl) !== richHtml(richLines(ta))) {
+          richSetLines(ta, bl);
+          ta.dispatchEvent(new Event("input", { bubbles: true }));
+          ta.dispatchEvent(new Event("change", { bubbles: true }));
+        }
+      } else if (ta && ta.isConnected && ta.value !== big.value) {
         ta.value = big.value;
         ta.dispatchEvent(new Event("input", { bubbles: true }));
         ta.dispatchEvent(new Event("change", { bubbles: true }));
@@ -7028,8 +7367,8 @@
     }
     function enhanceTextareas(root) {
       const list = [];
-      if (root.matches && root.matches("textarea")) list.push(root);
-      if (root.querySelectorAll) root.querySelectorAll("textarea").forEach((t) => list.push(t));
+      if (root.matches && root.matches("textarea, [data-rich]")) list.push(root);
+      if (root.querySelectorAll) root.querySelectorAll("textarea, [data-rich]").forEach((t) => list.push(t));
       list.forEach((ta) => {
         if (ta.dataset.taEnh || ta.closest("#taOverlay") || !ta.parentNode) return;
         ta.dataset.taEnh = "1";
@@ -7191,6 +7530,7 @@
     function tbRememberSel(ta) {
       if (!ta) return;
       try { tbSel = { start: ta.selectionStart, end: ta.selectionEnd }; } catch (e) { tbSel = null; }
+      if (ta.__rich && tbSel) { const o = richSelOffsets(ta); tbSel.range = o ? o.range : null; }
     }
     function tbInsert(text) {
       const ta = tbTarget;
@@ -7203,6 +7543,18 @@
       let ins = String(text || "");
       if (before && !/\s$/.test(before)) ins = (s === v.length ? "\n" : " ") + ins;
       if (after && !/^\s/.test(after) && !/\s$/.test(ins)) ins = ins + " ";
+      if (ta.__rich) { /* v58: Notiz (Rich-Text): an der gemerkten Stelle einfügen, Formatierung des Rests bleibt */
+        ta.focus({ preventScroll: true });
+        const sel = window.getSelection();
+        let rg = tbSel && tbSel.range && ta.contains(tbSel.range.startContainer) && ta.contains(tbSel.range.endContainer) ? tbSel.range : null;
+        if (!rg) { rg = document.createRange(); rg.selectNodeContents(ta); rg.collapse(false); }
+        if (sel) { sel.removeAllRanges(); sel.addRange(rg); }
+        richInsertLines(ta, plainToLines(ins));
+        const o = richSelOffsets(ta);
+        tbSel = o ? { start: o.end, end: o.end, range: o.range } : null;
+        ta.dispatchEvent(new Event("change", { bubbles: true }));
+        return;
+      }
       ta.value = before + ins + after;
       const pos = (before + ins).length;
       tbSel = { start: pos, end: pos };
@@ -7519,8 +7871,8 @@
     }
     function tbEnhance(root) {
       const list = [];
-      if (root.matches && root.matches("textarea")) list.push(root);
-      if (root.querySelectorAll) root.querySelectorAll("textarea").forEach((t) => list.push(t));
+      if (root.matches && root.matches("textarea, [data-rich]")) list.push(root);
+      if (root.querySelectorAll) root.querySelectorAll("textarea, [data-rich]").forEach((t) => list.push(t));
       list.forEach((ta) => {
         if (!TB_FIELDS[ta.id] || ta.dataset.tbEnh || !ta.parentNode) return;
         ta.dataset.tbEnh = "1";
@@ -7561,6 +7913,11 @@
         const el = e.target;
         if (el && el.tagName === "TEXTAREA" && (TB_FIELDS[el.id] || (el.id === "taBig" && taTarget && TB_FIELDS[taTarget.id]))) tbRememberSel(el);
       }, true);
+    });
+    /* v58: Rich-Text-Felder (Notiz) lösen kein select/keyup am Feld aus → Auswahländerung beobachten */
+    document.addEventListener("selectionchange", () => {
+      const a = document.activeElement;
+      if (a && a.__rich && (TB_FIELDS[a.id] || (a.id === "taBig" && taTarget && TB_FIELDS[taTarget.id]))) tbRememberSel(a);
     });
     /* Vollbild-Editor (Vergrößern): Button in der Kopfzeile, wenn das Ursprungsfeld Textbausteine unterstützt */
     function tbHookFullscreen() {

@@ -1,0 +1,35 @@
+# Web-App Leckortung
+
+PWA zur Auftragsbearbeitung (Leckortung). Alle Daten bleiben auf dem Gerät; Sicherungsdateien („Berichte sichern / laden“) sind JSON.
+
+## Notiz mit Fett / Kursiv / Unterstrichen (ab Version 58)
+
+Das Feld **Notiz** (Mitarbeiter → „Zeiten und Notizen“) ist ein Rich-Text-Feld. Die Formatierung kommt **nur** in die Word-Datei `…_Notizen.docx` (damit das Büro die Räume unterscheiden kann) – nie in die PDFs und nicht an den Server.
+
+**Bedienung**
+- Mac (Safari): Text markieren → Zwei-Finger-Klick → *Schrift → Fett* (auch Kursiv/Unterstrichen), oder **⌘B** / **⌘I** / **⌘U**.
+- iPhone/iPad: Text markieren → im Auswahlmenü **B I U** antippen.
+- Überall (auch Android/Windows): die Knöpfe **F K U** direkt unter dem Notizfeld bzw. im Vollbild-Editor.
+- Einfügen aus der Zwischenablage übernimmt nur Fett/Kursiv/Unterstrichen und Zeilenumbrüche; Schriften, Farben, Links, Bilder usw. werden entfernt.
+- Textbausteine werden an der Cursorstelle eingefügt, die Formatierung des restlichen Texts bleibt.
+
+**Speicherformat** (`mitarbeiter` im Auftrag, gilt auch in der Sicherungsdatei)
+- `notiz` – **reiner Text** (Zeilen mit `\n`), exakt wie bisher. Alte Notizen funktionieren unverändert; Suche, Zeichenzähler (EasyTec-Limit 2048) und Server-Übertragung nutzen nur dieses Feld.
+- `notizHtml` – *optional*, nur wenn etwas formatiert ist: bereinigtes HTML mit ausschließlich `<b>`, `<i>`, `<u>` und `<br>` (Zeilenumbruch), Sonderzeichen als `&amp;` `&lt;` `&gt;`.
+- Regel beim Laden: Passt `notizHtml` (als Text gelesen) zu `notiz` – oder ist `notiz` leer –, gilt die Formatierung. Weicht `notiz` ab (z. B. nur den Text in der Sicherungsdatei geändert), gilt der **reine Text**, `notizHtml` wird verworfen. Fremdes HTML wird beim Laden bereinigt (`<div>`/`<p>` → Zeilen; `font-weight: bold` → `<b>`; alles andere fliegt raus).
+
+**Fett in der Sicherungsdatei (z. B. nach dem Diktieren) schreiben**
+1. In der Sicherungsdatei (`leckortung-sicherung`) beim Auftrag unter `auftraege[…].auftrag.mitarbeiter` arbeiten.
+2. Am einfachsten: `"notiz": ""` lassen (oder leeren) und nur `notizHtml` schreiben, Zeilen mit `<br>`:
+   ```json
+   "mitarbeiter": {
+     "notiz": "",
+     "notizHtml": "<b>Küche</b><br>Wand links feucht<br><br><b>Bad</b><br>Silikonfuge defekt"
+   }
+   ```
+   Beim Laden wird `notiz` daraus automatisch als reiner Text gefüllt („Küche\nWand links feucht\n\nBad\nSilikonfuge defekt“). Alternativ beide Felder passend schreiben.
+3. „Berichte laden“ übernimmt einen Auftrag nur, wenn der Stand in der Datei **neuer** ist als der auf dem Gerät: am Auftrag `"changedAt"` (sonst `"updatedAt"`) auf einen neueren Zeitpunkt setzen, z. B. `"changedAt": "2026-12-20T12:00:00.000Z"`.
+4. Nur Text ohne Formatierung ändern: einfach `notiz` ändern und `notizHtml` löschen (sonst gilt – bei abweichendem Text – ebenfalls der reine Text).
+
+## Tests
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v58`). Testdaten sind erfunden, keine echten Kundendaten.
