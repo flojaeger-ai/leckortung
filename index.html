@@ -1248,7 +1248,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 55; /* Version 55 */
+    const APP_VERSION = 56; /* Version 56 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -5616,6 +5616,8 @@
         pdf: blob,
         objects: Array.isArray(d.objects) ? d.objects : [],
         formValues: (d.formValues && typeof d.formValues === "object") ? d.formValues : {},
+        sv: Number(d.sv) || 8,
+        formSizes: (d.formSizes && typeof d.formSizes === "object") ? d.formSizes : {},
         updatedAt: nowIso()
       });
     }
@@ -5709,7 +5711,7 @@
       try {
         const buf = await rec.pdf.arrayBuffer();
         pdfEdLoadedFor = id;
-        pdfEdPost({ type: "pdfed-open", name: rec.name || "Dokument.pdf", buffer: buf, state: { v: 7, objects: rec.objects || [], formValues: rec.formValues || {} }, restore: true }, [buf]);
+        pdfEdPost({ type: "pdfed-open", name: rec.name || "Dokument.pdf", buffer: buf, state: { v: Number(rec.sv) || 7, objects: rec.objects || [], formValues: rec.formValues || {}, formSizes: rec.formSizes || {} }, restore: true }, [buf]);
         updateDocsButtons();
         return true;
       } catch (e) { console.warn("Editor-PDF laden", e); pdfEdLoadedFor = null; return false; }
@@ -6786,6 +6788,8 @@
               pdf: await blobToDataUrl(ed.pdf),
               objects: ed.objects || [],
               formValues: ed.formValues || {},
+              sv: ed.sv || 7,
+              formSizes: ed.formSizes || {},
               updatedAt: ed.updatedAt || ""
             };
           }
@@ -6858,6 +6862,8 @@
         pdf: blob,
         objects: Array.isArray(ed.objects) ? ed.objects : [],
         formValues: (ed.formValues && typeof ed.formValues === "object") ? ed.formValues : {},
+        sv: Number(ed.sv) || 7,
+        formSizes: (ed.formSizes && typeof ed.formSizes === "object") ? ed.formSizes : {},
         updatedAt: ed.updatedAt || nowIso()
       });
       if (pdfEdOwner === auftragId) { pdfEdLoadedFor = null; }

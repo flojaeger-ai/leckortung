@@ -3,11 +3,21 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = "./vendor/pdf.worker.min.mjs";
 const { PDFDocument, rgb, StandardFonts, degrees, LineCapStyle, BlendMode,
   PDFTextField, PDFCheckBox, PDFDropdown, PDFRadioGroup, PDFOptionList } = window.PDFLib;
 
-const APP_VERSION = 7; /* Version 7 (integriert in die Leckortungs-App) */
+const APP_VERSION = 8; /* Version 8 = Leckortungs-App v56: Schriftgröße wird aus dem PDF abgeleitet (Basis: Editor v7) */
+const STATE_V = 8; // Version des gespeicherten Bearbeitungsstands (v8: Feld-Schriftgrößen älterer Stände bleiben bei 11 pt)
 /* Integration Leckortungs-App: läuft im iframe; Export/Öffnen laufen per postMessage über die App (saveFiles). */
 const EMBED = window.parent !== window;
 const HOST = location.origin;
-const TEXT_PT = 11; // jede Eintragung: genau 11 pt (PDF-Einheiten), nur kleiner, wenn sie wirklich nicht in die Breite passt
+const LEGACY_PT = 11; // bis v7: jede Eintragung fest 11 pt (nur für ältere gespeicherte Stände und als Maßstab für Scans)
+/* ---------- Schriftgröße aus dem PDF ableiten (v56) ----------
+   Feld/Linie/Zelle: Größe der Beschriftung direkt davor/darüber; freier Text: häufigste Textgröße der Seite
+   (gewichtet nach Zeichen), sonst des Dokuments; Scan ohne Textebene: 11 pt x Seitenbreite/595,28.
+   Immer 6–24 pt, auf 0,5 pt gerundet. */
+const MIN_PT = 6, MAX_PT = 24;
+const roundPt = (v) => Math.round(v * 2) / 2;
+const clampPt = (v) => roundPt(Math.max(MIN_PT, Math.min(MAX_PT, v)));
+const MIN_CHARS = 10; // weniger Zeichen auf einer Seite (z. B. nur eine Seitenzahl) zählen als „kein Text“
+let docModeSz = 0;
 const $ = (s) => document.querySelector(s);
 const viewer = $("#viewer"), pagesEl = $("#pages");
 $("#ver").textContent = "v" + APP_VERSION;
@@ -18,7 +28,8 @@ let pdfDoc = null, pdfBytes = null, fileName = "";
 let pages = [];
 let objects = [];
 let formValues = {}, formInitial = {};
-const fieldFs = {};
+const fieldFs = {};     // Feldname -> abgeleitete Basisgröße (pt)
+let legacyFs = {};      // Feldname -> 11: Werte aus älteren gespeicherten Ständen behalten ihre Größe
 let tool = "write";          // write | pen | marker | eraser
 let penKind = "pen";         // last used drawing tool
 let zoom = 1, baseScale = 1;
@@ -100,7 +111,7 @@ function scheduleSave() {
   clearTimeout(saveT);
   saveT = setTimeout(() => {
     if (!pdfBytes) return;
-    if (!EMBED) idb("put", "state", { v: 7, objects, formValues });
+    if (!EMBED) idb("put", "state", { v: STATE_V, objects, formValues, formSizes: legacyFs });
     else hostPersistSend();
   }, 400);
 }
@@ -117,7 +128,9 @@ function hostPersistSend() {
       name: fileName || "Dokument.pdf",
       buffer: buf,
       objects: objectsCopy,
-      formValues: formsCopy
+      formValues: formsCopy,
+      sv: STATE_V,
+      formSizes: JSON.parse(JSON.stringify(legacyFs))
     }, HOST, [buf]);
   } catch (e) { console.warn("persist", e); }
 }
@@ -162,7 +175,7 @@ async function openFile(f, handle) {
     fileHandle = handle || null;
     if (fileHandle) await idb("put", "handle", fileHandle); else await idb("del", "handle");
     await idb("put", "pdf", { name: fileName, bytes: buf });
-    await idb("put", "state", { v: 7, objects, formValues });
+    await idb("put", "state", { v: STATE_V, objects, formValues, formSizes: legacyFs });
     if (!localStorage.getItem("lkpdfed.hinted")) {
       setTimeout(() => toast("Tipp einfach auf eine Linie oder ein Feld und schreib los.", 4500), 600);
       try { localStorage.setItem("lkpdfed.hinted", "1"); } catch (e) {}
@@ -186,7 +199,8 @@ function resetDoc() {
   finishEdit(true);
   if (io) io.disconnect();
   if (pdfDoc) { try { pdfDoc.destroy(); } catch (e) {} }
-  pdfDoc = null; pdfBytes = null; pages = []; objects = []; formValues = {}; formInitial = {};
+  pdfDoc = null; pdfBytes = null; pages = []; objects = []; formValues = {}; formInitial = {}; legacyFs = {}; docModeSz = 0;
+  for (const k in fieldFs) delete fieldFs[k];
   selectedId = null; hist = []; hIndex = -1; pagesEl.innerHTML = ""; visible.clear(); detectQueue.length = 0; updateUndo();
 }
 
@@ -214,12 +228,20 @@ async function loadPdf(bytes, name, saved) {
     const p = { num: i, pdfPage: pg, vp1, w: vp1.width, h: vp1.height, targets: [], detected: false,
       widgets: annots.filter((a) => a.subtype === "Widget" && !a.hidden && a.fieldName), renderedScale: 0 };
     for (const a of p.widgets) initField(a);
+    p.items = []; p.chars = 0; p.modeSz = 0;
+    try { p.items = textItems(p, await pg.getTextContent()); } catch (e) { console.warn("Textebene Seite " + i, e); }
+    p.chars = p.items.reduce((n, it) => n + it.str.trim().length, 0);
+    p.modeSz = modeOf(p.items);
     pages.push(p);
   }
+  docModeSz = modeOf(pages.flatMap((p) => p.items));
   if (saved) {
     objects = migrate(Array.isArray(saved.objects) ? saved.objects : []);
-    if (!saved.v || saved.v < 7) for (const o of objects) if (o.type === "text") o.size = TEXT_PT; // vor v7 teils kleiner/größer gesetzt
+    if (!saved.v || saved.v < 7) for (const o of objects) if (o.type === "text") o.size = LEGACY_PT; // vor v7 teils kleiner/größer gesetzt (v7+: Größe bleibt, wie gespeichert)
     if (saved.formValues) for (const k in saved.formValues) if (k in formValues) formValues[k] = saved.formValues[k];
+    // Eingetragene Feldwerte aus Ständen vor v8 wurden mit 11 pt dargestellt: Größe beibehalten
+    if (!saved.v || saved.v < 8) { for (const k in formValues) if (formValues[k] && fieldKind0(k) === "text") legacyFs[k] = LEGACY_PT; }
+    else if (saved.formSizes && typeof saved.formSizes === "object") for (const k in saved.formSizes) if (k in formValues && +saved.formSizes[k] > 0) legacyFs[k] = +saved.formSizes[k];
   }
   hist = [JSON.stringify(objects)]; hIndex = 0; updateUndo();
   document.body.classList.add("has-doc");
@@ -231,6 +253,46 @@ async function loadPdf(bytes, name, saved) {
   if (EMBED) flushHostPersist();
 }
 
+/* häufigste Textgröße (gewichtet nach Zeichen); 0, wenn zu wenig Text da ist */
+function modeOf(items) {
+  const m = new Map(); let chars = 0;
+  for (const it of items) {
+    if (!(it.size >= 3 && it.size <= 80)) continue;
+    const n = it.str.trim().length, k = roundPt(it.size);
+    m.set(k, (m.get(k) || 0) + n); chars += n;
+  }
+  if (chars < MIN_CHARS) return 0;
+  let best = 0, bn = -1;
+  for (const [k, n] of m) if (n > bn || (n === bn && k < best)) { best = k; bn = n; }
+  return best;
+}
+/* Größe für freien Text auf Seite p: Seitenmodus, sonst Dokumentmodus, sonst Scan: 11 pt x Seitenbreite / 595,28 */
+function pageSize(p) {
+  if (p.modeSz) return clampPt(p.modeSz);
+  if (docModeSz) return clampPt(docModeSz);
+  return clampPt(LEGACY_PT * p.w / 595.28);
+}
+/* Größe der Beschriftung direkt vor (links) oder über einem Feld/einer Linie; 0, wenn keine gefunden */
+function labelSize(p, r) {
+  let left = null, above = null;
+  for (const it of (p.items || [])) {
+    if (!(it.size >= 3 && it.size <= 80)) continue;
+    const top = it.base - it.size * 0.8, bot = it.base + it.size * 0.2;
+    if (it.x1 <= r.l + 3 && it.x1 >= r.l - 170 && overlap(top, bot, r.t, r.t + r.h) >= 0.3 * (bot - top)) {
+      if (!left || it.x1 > left.x1) left = it;
+    } else if (it.base <= r.t + r.h * 0.3 + 2 && it.base > r.t - 36 && overlap(it.x0, it.x1, r.l, r.l + r.w) > 0) {
+      if (!above || it.base > above.base) above = it;
+    }
+  }
+  // Text darüber nur, wenn es keine Überschrift ist (deutlich größer als der übrige Text der Seite)
+  if (!left && above && p.modeSz && above.size > p.modeSz * 1.25) above = null;
+  const hit = left || above;
+  return hit ? clampPt(hit.size) : 0;
+}
+function fieldKind0(n) { // Feldtyp per Name (für ältere Stände)
+  for (const p of pages) for (const a of p.widgets) if (a.fieldName === n) return fieldKind(a);
+  return "";
+}
 function fieldKind(a) {
   if (a.fieldType === "Tx") return "text";
   if (a.fieldType === "Ch") return "choice";
@@ -324,12 +386,14 @@ function releasePage(p) {
   if (p.base) { p.base.width = 0; p.base = null; }
 }
 
-// Schriftgröße für Formularfeld-Werte (Anzeige und Export gleich): 11 pt; einzeilig nur kleiner, wenn es nicht in die Breite passt
-function fieldFontSize(v, w, multi) {
-  if (multi) return TEXT_PT;
-  const tw = TW(clean(v || "").replace(/\n/g, " "), TEXT_PT), aw = w - 4;
-  return tw > aw && tw > 0 ? Math.max(4, Math.floor(TEXT_PT * aw / tw * 4) / 4) : TEXT_PT;
+// Schriftgröße für Formularfeld-Werte (Anzeige und Export gleich): aus dem PDF abgeleitet; einzeilig nur kleiner, wenn es nicht in die Breite passt
+function fieldFontSize(v, w, multi, base) {
+  base = base || LEGACY_PT;
+  if (multi) return base;
+  const tw = TW(clean(v || "").replace(/\n/g, " "), base), aw = w - 4;
+  return tw > aw && tw > 0 ? Math.max(4, Math.floor(base * aw / tw * 4) / 4) : base;
 }
+const fieldBase = (n) => legacyFs[n] || fieldFs[n] || LEGACY_PT;
 // Unterschrift satt und deckend machen: dunkle Tinte -> reines Schwarz, Kantenglättung kräftiger (dünne Striche bleichen sonst aus)
 const sigCache = new Map();
 function solidSig(data) {
@@ -402,7 +466,7 @@ function compose(p) {
       if (kind === "choice") { const o = (f.opts || []).find((x) => x.exportValue === v); if (o) v = o.displayValue || o.exportValue; }
       if (f.pw) v = "•".repeat(v.length);
       if (!v) continue;
-      const pad = 2, fs = fieldFontSize(v, r.w, f.multi);
+      const pad = 2, fs = fieldFontSize(v, r.w, f.multi, fieldBase(n));
       ctx.save(); ctx.beginPath(); ctx.rect(r.l, r.t, r.w, r.h); ctx.clip();
       if (f.multi) {
         const lines = wrapText(clean(v), fs, r.w - 2 * pad), lh = fs * 1.15;
@@ -549,7 +613,8 @@ function buildForms(p) {
       if (!a.multiLine) el.type = a.password ? "password" : "text";
       el.value = formValues[n] || "";
       if (a.maxLen) el.maxLength = a.maxLen;
-      const fs = TEXT_PT; // auch bei Feldern mit eigener oder automatischer (0) Größe
+      if (!(n in fieldFs)) fieldFs[n] = labelSize(p, r) || pageSize(p); // auch bei Feldern mit eigener oder automatischer (0) Größe
+      const fs = fieldBase(n);
       el.style.fontSize = `calc(var(--s) * ${fs}px)`;
       el.style.textAlign = ["left", "center", "right"][a.textAlignment || 0] || "left";
       el.autocomplete = "off"; el.spellcheck = false;
@@ -580,7 +645,7 @@ function buildForms(p) {
     } else continue;
     el.classList.add("ff"); el.dataset.name = n; el.dataset.kind = k;
     if (k !== "sig") p.fieldDraw.push({ el, r, n, k, ro: !!a.readOnly, multi: !!a.multiLine, pw: !!a.password, opts: a.options || [],
-      align: a.textAlignment || 0, fs: TEXT_PT });
+      align: a.textAlignment || 0 });
     if (a.readOnly) el.disabled = true;
     placePct(el, p, r.l, r.t, r.w, r.h);
     p.forms.appendChild(el);
@@ -820,7 +885,7 @@ async function detectPage(p) {
       else continue;
     }
     const f = flags(label);
-    const size = TEXT_PT; // einheitlich 11 pt, auch in niedrigen Zellen
+    const size = clampPt(lsize || labelSize(p, box) || pageSize(p)); // Größe der Beschriftung, sonst Seitenmodus
     push({ kind: "cell", box, size, label: label.trim(), ...f });
   }
 
@@ -855,7 +920,7 @@ async function detectPage(p) {
     const h = clamp(gapUp, 9, 24);
     const label = [left && left.str, below && below.str].filter(Boolean).join(" ");
     const lsize = left ? left.size : (ln.size || 0);
-    const size = TEXT_PT; // einheitlich 11 pt, auch auf breiten/engen Linien
+    const size = clampPt(lsize || labelSize(p, { l: ln.x1, t: ln.y - 9, w: len, h: 10 }) || pageSize(p)); // Beschriftung davor/darüber, sonst Seitenmodus
     push({ kind: "line", box: { l: ln.x1 + 1.5, t: ln.y - h, w: len - 3, h }, lineY: ln.y, size, label, ...flags(label) });
   }
 
@@ -1172,7 +1237,7 @@ function attachTap(p) {
     closePop();
     const t = p.detected ? hitTarget(p, x, y) : null;
     if (t) { activateTarget(p, t); return; }
-    const fs = TEXT_PT;
+    const fs = pageSize(p);
     const o = { id: uid(), type: "text", page: p.num, mode: "free", x, base: y + fs * 0.35, size: fs, color: settings.text.color, text: "" };
     objects.push(o);
     const el = makeTextEl(o, p); p.objs.appendChild(el);
@@ -1195,7 +1260,7 @@ function activateTarget(p, t) {
   if (t.sig) { openSigChooser({ page: p.num, box: sigBoxFor(t), align: "left", targetId: t.id }); return; }
   let o = objects.find((x) => x.type === "text" && x.targetId === t.id);
   if (!o) {
-    o = { id: uid(), type: "text", page: p.num, mode: t.kind, targetId: t.id, box: { ...t.box }, lineY: t.lineY, size: TEXT_PT, color: settings.text.color, text: "" };
+    o = { id: uid(), type: "text", page: p.num, mode: t.kind, targetId: t.id, box: { ...t.box }, lineY: t.lineY, size: t.size || pageSize(p), color: settings.text.color, text: "" };
     objects.push(o);
     p.objs.appendChild(makeTextEl(o, p));
   }
@@ -1475,7 +1540,7 @@ function refreshPop() {
       settings.text.color = c; saveSettings();
       if (o) { o.color = c; editing.ta.style.color = c; editing.ta.style.webkitTextFillColor = c; }
     }).style.background = c;
-    if (o) { // Standard ist immer 11 pt; nur der gerade bearbeitete Text kann bewusst größer/kleiner werden
+    if (o) { // Startgröße aus dem PDF abgeleitet; nur der gerade bearbeitete Text kann bewusst größer/kleiner werden
       const r2 = row("Größe dieses Texts");
       const cur = o.size;
       btn(r2, "pill", "A−", false, () => { o.size = Math.max(5, cur - 1); editing.place(); composeSoon(editing.p); refreshPop(); });
@@ -1636,7 +1701,7 @@ async function buildExport() {
         try {
           {
             const ws0 = f.acroField.getWidgets(), wd = ws0.length ? ws0[0].getRectangle().width : 1e4;
-            const size = fieldFontSize(v, wd, f.isMultiline());
+            const size = fieldFontSize(v, wd, f.isMultiline(), fieldBase(n));
             f.setFontSize(size);
             for (const w of f.acroField.getWidgets()) { const da = w.getDefaultAppearance(); if (da) w.setDefaultAppearance(da.replace(/([\d.]+)\s+Tf/, size + " Tf")); }
           }
@@ -1851,7 +1916,7 @@ setTool("write");
     finally { busy(false); }
   }
 })();
-window.__pdfEditor = { get objects() { return objects; }, get formValues() { return formValues; }, get pages() { return pages; }, get loaded() { return !!pdfBytes; }, get fileName() { return fileName; }, buildExport, setTool, loadPdf, layoutText, get fileHandle() { return fileHandle; }, outName, setZoom, get baseScale() { return baseScale; }, flushHostPersist };
+window.__pdfEditor = { get objects() { return objects; }, get formValues() { return formValues; }, get pages() { return pages; }, get loaded() { return !!pdfBytes; }, get fileName() { return fileName; }, buildExport, setTool, loadPdf, layoutText, get fileHandle() { return fileHandle; }, outName, setZoom, get baseScale() { return baseScale; }, flushHostPersist, pageSize, labelSize, fieldBase, fieldFs, get legacyFs() { return legacyFs; }, get docModeSz() { return docModeSz; } };
 
 /* ---------- service worker (network-first, auto update) ---------- */
 function setupServiceWorker() {
