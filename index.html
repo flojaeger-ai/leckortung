@@ -428,6 +428,21 @@
     .foto-kacheln .foto-item > [data-del-photo] { grid-column: 3; grid-row: 4; }
     .foto-kacheln .foto-move .icon-btn:hover { color: var(--blue); }
     .foto-kacheln .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    /* Version 60: Zieh-Abbild (Ghost) einer Kachel hängt an <body>, außerhalb von .foto-kacheln.
+       Deshalb bekommt es die Kachel-Darstellung hier direkt (vorher: Listen-Layout in Kachelbreite → Text ein Zeichen pro Zeile). */
+    .foto-ghost.foto-ghost-kachel {
+      display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: auto auto auto auto;
+      align-items: center; gap: 6px; padding: 8px; min-height: 0;
+    }
+    .foto-ghost-kachel .foto-thumb { grid-column: 1 / -1; grid-row: 1; width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 8px; }
+    .foto-ghost-kachel .foto-meta { grid-column: 1 / -1; grid-row: 2; padding: 2px 2px 0; }
+    .foto-ghost-kachel .foto-name { display: none; }
+    .foto-ghost-kachel .foto-druck-btn { grid-column: 1 / -1; grid-row: 3; justify-self: stretch; flex-direction: row; gap: 6px; min-height: 44px; }
+    .foto-ghost-kachel .foto-handle { grid-column: 1; grid-row: 4; }
+    .foto-ghost-kachel .foto-move { grid-column: 2; grid-row: 4; flex-direction: row; justify-content: center; }
+    .foto-ghost-kachel .foto-move .icon-btn { height: 44px; }
+    .foto-ghost-kachel > [data-del-photo] { grid-column: 3; grid-row: 4; }
+    .foto-ghost-kachel .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     .foto-hover-preview {
       position: fixed; z-index: 1400; pointer-events: none; display: none;
       padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
@@ -1268,7 +1283,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 59; /* Version 59 */
+    const APP_VERSION = 60; /* Version 60 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -3148,6 +3163,7 @@
       const rect = item.getBoundingClientRect();
       const ghost = item.cloneNode(true);
       ghost.classList.add("foto-ghost");
+      if (list.classList.contains("foto-kacheln")) ghost.classList.add("foto-ghost-kachel"); /* v60: Kachel-Darstellung auch im Ghost */
       ghost.removeAttribute("data-open-photo");
       ghost.style.width = rect.width + "px";
       ghost.style.left = rect.left + "px";

@@ -40,5 +40,9 @@ Der **Kommentar** eines Fotos (Fotodetails) ist wie die Notiz ein Rich-Text-Feld
 - Speicherformat am Foto (`auftraege[…].photos[…]`): `comment` = reiner Text mit `\n` (wie bisher, alte Sicherungen unverändert), optional `commentHtml` mit nur `<b>` `<i>` `<u>` `<br>`. Regel wie bei der Notiz: `commentHtml` gilt nur, wenn sein Text zu `comment` passt oder `comment` leer ist; sonst gilt der reine Text.
 - Fett in der Sicherungsdatei schreiben: `"comment": ""` lassen und `"commentHtml": "<b>Küche</b><br>Wand links feucht"` setzen; am Auftrag `changedAt` auf einen neueren Zeitpunkt setzen, damit „Berichte laden“ ihn übernimmt. Hinweis: Der komplette JSON-Export (`exportJson`) enthält `commentHtml`, EasyTec-Export und Server-Payload nicht.
 
+## Version 60 – Ziehen von Fotos in der Kachelansicht
+
+Beim Verschieben eines Fotos am Griff ≡ wird eine Kopie der Karte als Zieh-Abbild („Ghost“) an `<body>` gehängt. In der Kachelansicht lag diese Kopie außerhalb von `.foto-kacheln` und bekam deshalb das Listen-Layout in Kachelbreite: Der Text brach mit einem Zeichen pro Zeile um und die Kopie wurde bildschirmhoch. Seit Version 60 bekommt das Zieh-Abbild in der Kachelansicht die Klasse `foto-ghost-kachel` und damit dieselbe Kachel-Darstellung wie die Kachel selbst. Datenmodell und PDF sind unverändert.
+
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v59`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v60`). Testdaten sind erfunden, keine echten Kundendaten.
