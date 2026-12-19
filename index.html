@@ -444,7 +444,9 @@
     .foto-ghost-kachel > [data-del-photo] { grid-column: 3; grid-row: 4; }
     .foto-ghost-kachel .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     /* ================= Version 61: Position per Zahlenfeld + Klickmodus „Reihenfolge tippen“ ================= */
-    .foto-item { position: relative; }
+    .foto-item:not(.foto-ghost) { position: relative; }
+    /* v64: Zieh-Abbild muss schweben – sonst landet es im Dokumentfluss am Ende von <body> (grauer Bereich unten) */
+    .foto-item.foto-ghost { position: fixed; margin: 0; max-width: none; }
     .foto-list, .fotos-wrap { overflow-anchor: none; } /* v62: kein Scroll-Anker-Sprung beim Umsortieren */
     .foto-pos {
       appearance: none; -webkit-appearance: none; flex-shrink: 0; box-sizing: border-box;
@@ -1335,7 +1337,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 63; /* Version 63 */
+    const APP_VERSION = 64; /* Version 64 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
