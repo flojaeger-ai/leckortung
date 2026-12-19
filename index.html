@@ -445,6 +445,7 @@
     .foto-ghost-kachel .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
     /* ================= Version 61: Position per Zahlenfeld + Klickmodus „Reihenfolge tippen“ ================= */
     .foto-item { position: relative; }
+    .foto-list, .fotos-wrap { overflow-anchor: none; } /* v62: kein Scroll-Anker-Sprung beim Umsortieren */
     .foto-pos {
       appearance: none; -webkit-appearance: none; flex-shrink: 0; box-sizing: border-box;
       width: 46px; height: 38px; padding: 0 2px; margin: 0; text-align: center;
@@ -1334,7 +1335,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 61; /* Version 61 */
+    const APP_VERSION = 62; /* Version 62 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -2787,6 +2788,25 @@
       applyPhotoOrder(list, "custom");
       return true;
     }
+    function fotoScrollSnapshot() {
+      const els = [];
+      let el = document.getElementById("fotoList");
+      while (el && el !== document.body && el !== document.documentElement) {
+        if (el.scrollHeight > el.clientHeight + 1) els.push([el, el.scrollTop]);
+        el = el.parentElement;
+      }
+      const m = document.getElementById("main");
+      if (m && !els.some((x) => x[0] === m)) els.push([m, m.scrollTop]);
+      return { x: window.scrollX, y: window.scrollY, els, ids: els.map((x) => x[0].id) };
+    }
+    function fotoScrollRestore(snap) {
+      if (!snap) return;
+      snap.els.forEach(([el, top], i) => {
+        const live = el.isConnected ? el : (snap.ids[i] ? document.getElementById(snap.ids[i]) : null);
+        if (live && Math.abs(live.scrollTop - top) > 0.5) live.scrollTop = top;
+      });
+      if (Math.abs(window.scrollY - snap.y) > 0.5 || Math.abs(window.scrollX - snap.x) > 0.5) window.scrollTo(snap.x, snap.y);
+    }
     function bindFotoPos(inp) {
       const stop = (e) => e.stopPropagation();
       ["pointerdown", "mousedown", "touchstart", "click", "dblclick", "dragstart"].forEach((ev) => inp.addEventListener(ev, stop));
@@ -2801,18 +2821,29 @@
         if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
         else if (e.key === "Escape") { e.preventDefault(); inp.value = inp.defaultValue; inp.blur(); }
       });
-      const commit = () => {
+      const commit = (e) => {
         inp.dataset.sel = "";
         if (fotoPick || inp.dataset.done === "1") return;
         const id = inp.getAttribute("data-foto-pos");
         if (inp.value.trim() === inp.defaultValue || !moveFotoToShownPosition(id, inp.value)) { inp.value = inp.defaultValue; return; }
         inp.dataset.done = "1";
+        /* v62: Ansicht bleibt stehen – kein Nachspringen zum verschobenen Foto. Scroll-Position (Fenster + Scroll-Container)
+           vor dem Neuzeichnen merken und danach (auch im nächsten Frame) wiederherstellen; wurde direkt ins nächste
+           Zahlenfeld getippt, bekommt das Feld an derselben Stelle den Fokus ohne Scrollen. */
+        const all = [...document.querySelectorAll("#fotoList .foto-pos")];
+        const rt = e && e.relatedTarget;
+        const nextIdx = rt && rt !== inp && rt.classList && rt.classList.contains("foto-pos") ? all.indexOf(rt) : -1;
+        const snap = fotoScrollSnapshot();
         renderApp();
+        fotoScrollRestore(snap);
+        if (nextIdx >= 0) {
+          const nx = document.querySelectorAll("#fotoList .foto-pos")[nextIdx];
+          if (nx) { try { nx.focus({ preventScroll: true }); } catch (err) { nx.focus(); } fotoScrollRestore(snap); }
+        }
+        requestAnimationFrame(() => { fotoScrollRestore(snap); requestAnimationFrame(() => fotoScrollRestore(snap)); });
         toast("Reihenfolge gespeichert");
-        const again = document.querySelector('[data-foto-pos="' + id + '"]');
-        if (again && again.scrollIntoView) { try { again.closest(".foto-item").scrollIntoView({ block: "nearest" }); } catch (e) {} }
       };
-      inp.addEventListener("change", commit);
+      // v62: nur blur (Enter löst blur aus) – "change" würde vor blur neu rendern und relatedTarget verlieren
       inp.addEventListener("blur", commit);
     }
 
