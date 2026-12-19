@@ -1335,7 +1335,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 62; /* Version 62 */
+    const APP_VERSION = 63; /* Version 63 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -2514,7 +2514,11 @@
       showView("overview");
     }
 
+    let fotoDetailScroll = null; /* v63: Scroll-Position der Fotoübersicht beim Öffnen der Fotodetails */
     function showView(name, opts) {
+      if (view === "fotos" && name === "fotodetail") fotoDetailScroll = { auftrag: current && current.id, snap: fotoScrollSnapshot() };
+      const backSnap = (view === "fotodetail" && name === "fotos" && fotoDetailScroll && fotoDetailScroll.auftrag === (current && current.id)) ? fotoDetailScroll.snap : null;
+      if (name !== "fotodetail") fotoDetailScroll = null;
       if (view === "fotodetail" && name !== "fotodetail") {
         readPhotoDetailIntoModel();
         persistCurrent();
@@ -2525,6 +2529,10 @@
       if (opts && opts.photoId) activePhotoId = opts.photoId;
       if (opts && opts.editMode != null) photoEditMode = !!opts.editMode;
       renderApp();
+      if (backSnap) {
+        const r = () => { if (view === "fotos") fotoScrollRestore(backSnap); };
+        r(); requestAnimationFrame(() => { r(); requestAnimationFrame(r); }); setTimeout(r, 120);
+      }
     }
 
     /* ---------- Render fields (Bericht) ---------- */

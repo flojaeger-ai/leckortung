@@ -51,7 +51,10 @@ Beim Verschieben eines Fotos am Griff ≡ wird eine Kopie der Karte als Zieh-Abb
 - Gespeichert wird wie beim Ziehen (`sortiernummer`, eigene Reihenfolge). Auf schmalen Bildschirmen ist die Listenansicht jetzt zweizeilig, damit Text und Zahlenfeld Platz haben.
 
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v62`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v63`). Testdaten sind erfunden, keine echten Kundendaten.
 
 ### v62
 - Zahlenfeld-Umsortierung (Liste & Kacheln): Ansicht springt nicht mehr zum verschobenen Foto; Scrollposition bleibt exakt, Fokus bleibt im angetippten nächsten Zahlenfeld (direkt weitertippen möglich).
+
+### v63
+- Fotodetails → zurück zur Fotoübersicht (Liste & Kacheln): Scroll-Position bleibt erhalten (auch nach Kommentar bearbeiten, Speichern, Löschen – geclampt). Auftragswechsel startet weiterhin oben.
