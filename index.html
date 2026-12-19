@@ -443,6 +443,57 @@
     .foto-ghost-kachel .foto-move .icon-btn { height: 44px; }
     .foto-ghost-kachel > [data-del-photo] { grid-column: 3; grid-row: 4; }
     .foto-ghost-kachel .foto-sub.foto-komm { color: var(--text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+    /* ================= Version 61: Position per Zahlenfeld + Klickmodus „Reihenfolge tippen“ ================= */
+    .foto-item { position: relative; }
+    .foto-pos {
+      appearance: none; -webkit-appearance: none; flex-shrink: 0; box-sizing: border-box;
+      width: 46px; height: 38px; padding: 0 2px; margin: 0; text-align: center;
+      font: inherit; font-size: 16px; font-weight: 700; color: var(--text);
+      background: #fff; border: 1px solid var(--line); border-radius: 8px;
+      -webkit-user-select: text; user-select: text; touch-action: manipulation;
+    }
+    .foto-pos:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(26,95,173,.18); }
+    .foto-kacheln .foto-pos, .foto-ghost-kachel .foto-pos { position: absolute; top: 14px; left: 14px; z-index: 2; box-shadow: 0 1px 4px rgba(16,32,56,.25); }
+    .fotos-tools { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .foto-pick-btn {
+      appearance: none; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--blue);
+      font: inherit; font-size: 14px; font-weight: 650; min-height: 40px; padding: 6px 12px; cursor: pointer; touch-action: manipulation;
+    }
+    .foto-pick-btn:disabled { color: var(--muted); opacity: .55; cursor: default; }
+    .foto-pick-bar {
+      position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin: 0 0 12px; padding: 8px 10px; background: #eaf2fc; border: 1px solid #b9d3f0; border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(16,32,56,.10);
+    }
+    .foto-pick-info { flex: 1 1 160px; min-width: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+    .foto-pick-bar .btn { min-height: 40px; padding: 6px 14px; }
+    .foto-pick .foto-item { cursor: pointer; }
+    .foto-pick .foto-item * { pointer-events: none; }
+    .foto-pick .foto-item.is-picked { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue), var(--shadow); background: #f2f8ff; }
+    .foto-pick-badge {
+      position: absolute; top: 8px; right: 8px; z-index: 3; min-width: 34px; height: 34px; padding: 0 6px; box-sizing: border-box;
+      border-radius: 17px; background: var(--blue); color: #fff; font-size: 18px; font-weight: 800; line-height: 34px; text-align: center;
+      box-shadow: 0 2px 6px rgba(16,32,56,.35); pointer-events: none;
+    }
+    .foto-kacheln .foto-pick-badge { top: 14px; right: 14px; }
+    @media screen and (max-width: 767.98px) {
+      /* Liste auf schmalen Bildschirmen zweizeilig: Text bekommt die volle Breite (vorher ~36 px, ein Zeichen pro Zeile) */
+      .foto-list:not(.foto-kacheln) .foto-item, .foto-ghost:not(.foto-ghost-kachel) {
+        display: grid; grid-template-columns: 46px 64px minmax(0, 1fr) auto auto; grid-template-rows: auto auto;
+        align-items: center; column-gap: 8px; row-gap: 6px;
+      }
+      .foto-list:not(.foto-kacheln) .foto-handle, .foto-ghost:not(.foto-ghost-kachel) .foto-handle { grid-column: 1; grid-row: 1; justify-self: center; }
+      .foto-list:not(.foto-kacheln) .foto-pos, .foto-ghost:not(.foto-ghost-kachel) .foto-pos { grid-column: 1; grid-row: 2; }
+      .foto-list:not(.foto-kacheln) .foto-thumb, .foto-ghost:not(.foto-ghost-kachel) .foto-thumb { grid-column: 2; grid-row: 1 / 3; align-self: start; }
+      .foto-list:not(.foto-kacheln) .foto-meta, .foto-ghost:not(.foto-ghost-kachel) .foto-meta { grid-column: 3 / -1; grid-row: 1; padding-right: 4px; }
+      .foto-list:not(.foto-kacheln) .foto-druck-btn, .foto-ghost:not(.foto-ghost-kachel) .foto-druck-btn { grid-column: 3; grid-row: 2; justify-self: start; }
+      .foto-list:not(.foto-kacheln) .foto-move, .foto-ghost:not(.foto-ghost-kachel) .foto-move { grid-column: 4; grid-row: 2; flex-direction: row; }
+      .foto-list:not(.foto-kacheln) .foto-item > [data-del-photo], .foto-ghost:not(.foto-ghost-kachel) > [data-del-photo] { grid-column: 5; grid-row: 2; }
+      .foto-list:not(.foto-kacheln) .foto-name, .foto-list:not(.foto-kacheln) .foto-sub { overflow-wrap: break-word; }
+      .foto-list.foto-pick:not(.foto-kacheln) .foto-meta { padding-right: 40px; }
+      .foto-pick-info { flex: 1 1 100%; }
+      .foto-pick-bar .btn { flex: 1 1 0; }
+    }
     .foto-hover-preview {
       position: fixed; z-index: 1400; pointer-events: none; display: none;
       padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 12px;
@@ -1283,7 +1334,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 60; /* Version 60 */
+    const APP_VERSION = 61; /* Version 61 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -2468,6 +2519,7 @@
         persistCurrent();
       }
       view = name;
+      fotoPickEnd(); /* v61: Klickmodus endet bei Ansichts-/Tab-Wechsel ohne Änderung */
       if (name !== "fotodetail") activePhotoId = null;
       if (opts && opts.photoId) activePhotoId = opts.photoId;
       if (opts && opts.editMode != null) photoEditMode = !!opts.editMode;
@@ -2676,12 +2728,102 @@
         </div>`;
     }
 
+    /* v61: Klickmodus „Reihenfolge tippen“ – null = aus, sonst Foto-IDs in Tipp-Reihenfolge */
+    let fotoPick = null;
+    function fotoPickInfoText(n) { return "Fotos der Reihe nach antippen (" + (fotoPick ? fotoPick.length : 0) + " / " + n + ")"; }
+    function fotoPickStart() {
+      if ((current.photos || []).length < 2) return;
+      fotoPick = [];
+      fotoHoverHide();
+      renderMain();
+    }
+    function fotoPickEnd() { fotoPick = null; }
+    function fotoPickToggle(id) {
+      if (!fotoPick || !id) return;
+      const i = fotoPick.indexOf(id);
+      if (i >= 0) fotoPick.splice(i, 1); else fotoPick.push(id);
+      fotoPickRefresh();
+    }
+    function fotoPickRefresh() {
+      const list = document.getElementById("fotoList");
+      if (!list || !fotoPick) return;
+      list.querySelectorAll(".foto-item[data-open-photo]").forEach((el) => {
+        const nr = fotoPick.indexOf(el.getAttribute("data-open-photo")) + 1;
+        el.classList.toggle("is-picked", nr > 0);
+        let b = el.querySelector(".foto-pick-badge");
+        if (nr && !b) { b = document.createElement("span"); b.className = "foto-pick-badge"; el.appendChild(b); }
+        if (nr) { b.textContent = String(nr); b.setAttribute("aria-label", "Auswahl " + nr); }
+        else if (b) b.remove();
+      });
+      const info = document.getElementById("fotoPickInfo");
+      if (info) info.textContent = fotoPickInfoText((current.photos || []).length);
+      const ap = document.getElementById("fotoPickApply");
+      if (ap) ap.disabled = !fotoPick.length;
+    }
+    function fotoPickApply() {
+      if (!fotoPick || !fotoPick.length) return;
+      const list = sortedPhotos();
+      const byId = {};
+      list.forEach((p) => { byId[p.id] = p; });
+      const picked = fotoPick.map((id) => byId[id]).filter(Boolean);
+      const rest = list.filter((p) => fotoPick.indexOf(p.id) < 0);
+      fotoPick = null;
+      applyPhotoOrder(picked.concat(rest), "custom");
+      renderApp();
+      toast("Reihenfolge gespeichert");
+    }
+    /* v61: Foto per Zahlenfeld an Zielposition (1-basiert, auf 1..N begrenzt) */
+    function moveFotoToShownPosition(id, pos) {
+      const list = sortedPhotos();
+      const i = list.findIndex((p) => p.id === id);
+      if (i < 0) return false;
+      let t = parseInt(String(pos).trim(), 10);
+      if (!isFinite(t) || !/^\s*\d+\s*$/.test(String(pos))) return false;
+      t = Math.max(1, Math.min(list.length, t));
+      if (t - 1 === i && photoSortMode !== "date") return false;
+      if (t - 1 === i) return false;
+      const item = list.splice(i, 1)[0];
+      list.splice(t - 1, 0, item);
+      applyPhotoOrder(list, "custom");
+      return true;
+    }
+    function bindFotoPos(inp) {
+      const stop = (e) => e.stopPropagation();
+      ["pointerdown", "mousedown", "touchstart", "click", "dblclick", "dragstart"].forEach((ev) => inp.addEventListener(ev, stop));
+      inp.addEventListener("dragstart", (e) => e.preventDefault());
+      inp.addEventListener("focus", () => {
+        inp.dataset.orig = inp.defaultValue;
+        setTimeout(() => { try { inp.select(); inp.setSelectionRange(0, inp.value.length); } catch (e) {} }, 0);
+      });
+      inp.addEventListener("mouseup", (e) => { if (inp.dataset.sel !== "1") { inp.dataset.sel = "1"; e.preventDefault(); } });
+      inp.addEventListener("keydown", (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); inp.blur(); }
+        else if (e.key === "Escape") { e.preventDefault(); inp.value = inp.defaultValue; inp.blur(); }
+      });
+      const commit = () => {
+        inp.dataset.sel = "";
+        if (fotoPick || inp.dataset.done === "1") return;
+        const id = inp.getAttribute("data-foto-pos");
+        if (inp.value.trim() === inp.defaultValue || !moveFotoToShownPosition(id, inp.value)) { inp.value = inp.defaultValue; return; }
+        inp.dataset.done = "1";
+        renderApp();
+        toast("Reihenfolge gespeichert");
+        const again = document.querySelector('[data-foto-pos="' + id + '"]');
+        if (again && again.scrollIntoView) { try { again.closest(".foto-item").scrollIntoView({ block: "nearest" }); } catch (e) {} }
+      };
+      inp.addEventListener("change", commit);
+      inp.addEventListener("blur", commit);
+    }
+
     function fotoItemHtml(p, idx, n) {
         const missing = photoNeedsComment(p);
         const first = idx === 0;
         const last = idx === n - 1;
-        return `<div class="foto-item${missing ? " no-comment" : ""}" data-open-photo="${p.id}" data-index="${idx}" tabindex="0" role="button">
+        const pickNr = fotoPick ? fotoPick.indexOf(p.id) + 1 : 0;
+        return `<div class="foto-item${missing ? " no-comment" : ""}${pickNr ? " is-picked" : ""}" data-open-photo="${p.id}" data-index="${idx}" tabindex="0" role="button">
           <button type="button" class="foto-handle" data-drag-handle title="Verschieben" aria-label="Reihenfolge ändern">${ICO.handle}</button>
+          <input type="text" class="foto-pos" data-foto-pos="${p.id}" value="${idx + 1}" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" draggable="false" maxlength="4" title="Position (1–${n}): Zielnummer eingeben" aria-label="Position von Foto ${idx + 1} (1 bis ${n})"${fotoPick ? ' readonly tabindex="-1"' : ""} />
           <img class="foto-thumb" alt="" data-thumb="${p.id}" />
           <div class="foto-meta">
             <span class="foto-name">${escapeHtml(p.name)}</span>
@@ -2694,6 +2836,7 @@
             <button type="button" class="icon-btn" data-move-down="${p.id}" title="Nach unten" aria-label="Nach unten"${last ? " disabled" : ""}>${ICO.down}</button>
           </div>
           <button type="button" class="icon-btn" data-del-photo="${p.id}" title="Foto löschen" aria-label="Foto löschen">${ICO.trash}</button>
+          ${pickNr ? `<span class="foto-pick-badge" aria-label="Auswahl ${pickNr}">${pickNr}</span>` : ""}
         </div>`;
     }
 
@@ -2708,12 +2851,20 @@
       return `<div class="fotos-wrap">
         <div class="fotos-bar">
           <div class="fotos-count">${escapeHtml(count)}</div>
+          <div class="fotos-tools">
+          ${fotoPick ? "" : `<button type="button" class="foto-pick-btn" id="fotoPickStart"${n < 2 ? " disabled" : ""} title="Fotos der Reihe nach antippen, um die Reihenfolge festzulegen">Reihenfolge tippen</button>`}
           <div class="foto-ansicht" role="group" aria-label="Fotoansicht">
             <button type="button" data-fotoansicht="liste" class="${kacheln ? "" : "on"}" aria-pressed="${kacheln ? "false" : "true"}">Liste</button>
             <button type="button" data-fotoansicht="kacheln" class="${kacheln ? "on" : ""}" aria-pressed="${kacheln ? "true" : "false"}">Kacheln</button>
           </div>
+          </div>
         </div>
-        <div class="foto-list${kacheln ? " foto-kacheln" : ""}" id="fotoList">${items || '<div class="empty-list">Noch keine Fotos. Tippen Sie oben rechts auf +, um Bilder aus der Galerie hinzuzufügen.</div>'}</div>
+        ${fotoPick ? `<div class="foto-pick-bar" id="fotoPickBar" role="region" aria-label="Reihenfolge tippen">
+          <span class="foto-pick-info" id="fotoPickInfo" aria-live="polite">${escapeHtml(fotoPickInfoText(n))}</span>
+          <button type="button" class="btn" id="fotoPickCancel">Abbrechen</button>
+          <button type="button" class="btn primary" id="fotoPickApply"${fotoPick.length ? "" : " disabled"}>Übernehmen</button>
+        </div>` : ""}
+        <div class="foto-list${kacheln ? " foto-kacheln" : ""}${fotoPick ? " foto-pick" : ""}" id="fotoList">${items || '<div class="empty-list">Noch keine Fotos. Tippen Sie oben rechts auf +, um Bilder aus der Galerie hinzuzufügen.</div>'}</div>
       </div>`;
     }
 
@@ -2869,6 +3020,20 @@
       });
       main.querySelectorAll("[data-open-photo]").forEach((el) => bindFotoItem(el, true));
       bindFotoDrag();
+      main.querySelectorAll("[data-foto-pos]").forEach(bindFotoPos);
+      const pickStart = document.getElementById("fotoPickStart");
+      if (pickStart) pickStart.addEventListener("click", (e) => { e.preventDefault(); fotoPickStart(); });
+      const pickCancel = document.getElementById("fotoPickCancel");
+      if (pickCancel) pickCancel.addEventListener("click", (e) => { e.preventDefault(); fotoPickEnd(); renderMain(); });
+      const pickApply = document.getElementById("fotoPickApply");
+      if (pickApply) pickApply.addEventListener("click", (e) => { e.preventDefault(); fotoPickApply(); });
+      const fl = document.getElementById("fotoList");
+      if (fl && fotoPick) fl.addEventListener("click", (e) => {
+        const it = e.target.closest && e.target.closest(".foto-item[data-open-photo]");
+        if (!it) return;
+        e.preventDefault(); e.stopPropagation();
+        fotoPickToggle(it.getAttribute("data-open-photo"));
+      }, true);
       main.querySelectorAll("[data-fotoansicht]").forEach((b) => b.addEventListener("click", (e) => {
         e.preventDefault();
         const v = b.getAttribute("data-fotoansicht");
@@ -2907,12 +3072,14 @@
       el.addEventListener("click", (e) => {
         if (e.target.closest("[data-del-photo], [data-drag-handle], [data-move-up], [data-move-down], .foto-move, [data-druck-toggle]")) return;
         if (el.dataset.didDrag === "1") { el.dataset.didDrag = ""; return; }
+        if (fotoPick) { fotoPickToggle(el.getAttribute("data-open-photo")); return; }
         openPhotoDetail(el.getAttribute("data-open-photo"), false);
       });
       el.addEventListener("keydown", (e) => {
         if (e.target !== el) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
+          if (fotoPick) { fotoPickToggle(el.getAttribute("data-open-photo")); return; }
           openPhotoDetail(el.getAttribute("data-open-photo"), false);
         }
       });
@@ -3097,7 +3264,7 @@
       box.style.top = Math.round(top) + "px";
     }
     function fotoHoverShow(thumb) {
-      if (!fotoHoverAllowed() || fotoDrag || !thumb.getAttribute("src")) return;
+      if (!fotoHoverAllowed() || fotoDrag || fotoPick || !thumb.getAttribute("src")) return;
       /* v54: In der Kachelansicht keine Hover-Vorschau (nur in der Liste) */
       if (fotoAnsicht === "kacheln") return;
       if (!fotoHoverEl) {
@@ -3154,6 +3321,7 @@
 
     function onFotoPointerDown(e) {
       if (e.button != null && e.button !== 0) return;
+      if (fotoPick) return; /* v61: im Klickmodus kein Ziehen */
       const handle = e.currentTarget;
       const item = handle.closest(".foto-item");
       const list = document.getElementById("fotoList");
@@ -3502,6 +3670,7 @@
       const found = reports.find((r) => r.id === id);
       if (!found) return;
       const prevId = current && current.id;
+      fotoPickEnd();
       found.neu = false;
       current = migrateAuftrag(JSON.parse(JSON.stringify(found)));
       persistList();

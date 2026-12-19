@@ -44,5 +44,11 @@ Der **Kommentar** eines Fotos (Fotodetails) ist wie die Notiz ein Rich-Text-Feld
 
 Beim Verschieben eines Fotos am Griff ≡ wird eine Kopie der Karte als Zieh-Abbild („Ghost“) an `<body>` gehängt. In der Kachelansicht lag diese Kopie außerhalb von `.foto-kacheln` und bekam deshalb das Listen-Layout in Kachelbreite: Der Text brach mit einem Zeichen pro Zeile um und die Kopie wurde bildschirmhoch. Seit Version 60 bekommt das Zieh-Abbild in der Kachelansicht die Klasse `foto-ghost-kachel` und damit dieselbe Kachel-Darstellung wie die Kachel selbst. Datenmodell und PDF sind unverändert.
 
+## Version 61 – Fotos per Zahlenfeld oder „Reihenfolge tippen“ sortieren
+
+- **Zahlenfeld:** Jedes Foto (Liste und Kacheln) hat ein kleines Zahlenfeld mit seiner Position 1…N. Antippen markiert die Zahl; Zielnummer tippen und mit Enter bestätigen (oder Feld verlassen). Das Foto springt an diese Stelle, die anderen rücken nach. Werte über N gehen ans Ende, 0 an den Anfang; leere, ungültige oder unveränderte Eingaben setzen das Feld zurück.
+- **Reihenfolge tippen:** Der Button neben „Liste | Kacheln“ (ab 2 Fotos) startet den Klickmodus. Fotos der Reihe nach antippen, sie bekommen Nummern 1, 2, 3 …; erneutes Antippen nimmt ein Foto wieder heraus und nummeriert neu. „Übernehmen“ stellt die gewählten Fotos in dieser Reihenfolge an den Anfang, der Rest folgt in der bisherigen Reihenfolge. „Abbrechen“ oder ein Ansichtswechsel beendet den Modus ohne Änderung. Während des Modus sind Ziehen, Öffnen und Zahlenfelder pausiert.
+- Gespeichert wird wie beim Ziehen (`sortiernummer`, eigene Reihenfolge). Auf schmalen Bildschirmen ist die Listenansicht jetzt zweizeilig, damit Text und Zahlenfeld Platz haben.
+
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v60`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v61`). Testdaten sind erfunden, keine echten Kundendaten.
