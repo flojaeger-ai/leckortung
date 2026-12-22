@@ -1358,7 +1358,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 66; /* Version 66 */
+    const APP_VERSION = 67; /* Version 67 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -3330,7 +3330,7 @@
           applyPhotoCategoryToComment(p, p.category, c);
           persistCurrent();
           const ed = document.getElementById("photoComment");
-          if (ed) ed.innerHTML = photoCommentEditorHtml(p);
+          if (ed) { ed.innerHTML = photoCommentEditorHtml(p); richSyncEmpty(ed); }
           catSel.innerHTML = photoCatOptionsHtml(p);
           catSel.value = p.category || "";
           updateCommentHint(false);
