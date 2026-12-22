@@ -51,7 +51,7 @@ Beim Verschieben eines Fotos am Griff ≡ wird eine Kopie der Karte als Zieh-Abb
 - Gespeichert wird wie beim Ziehen (`sortiernummer`, eigene Reihenfolge). Auf schmalen Bildschirmen ist die Listenansicht jetzt zweizeilig, damit Text und Zahlenfeld Platz haben.
 
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v64`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v65`). Testdaten sind erfunden, keine echten Kundendaten.
 
 ### v62
 - Zahlenfeld-Umsortierung (Liste & Kacheln): Ansicht springt nicht mehr zum verschobenen Foto; Scrollposition bleibt exakt, Fokus bleibt im angetippten nächsten Zahlenfeld (direkt weitertippen möglich).
@@ -61,3 +61,8 @@ Playwright-Tests liegen außerhalb des Repos (`v45`–`v64`). Testdaten sind erf
 
 ### v64
 - Regression-Fix Ziehen: Zieh-Abbild (Ghost) bleibt `position: fixed` (v61-Regel `.foto-item { position: relative }` hatte es überschrieben → Ghost im Dokumentfluss, untere Bildschirmhälfte grau).
+
+### v65
+- Foto-Kategorien (vom Test-Server übernommen): Kategorien anlegen/umbenennen/löschen, Filterleiste (Alle / Kategorie / Ohne Kategorie) mit Zählern, Kategorie-Dropdown im Foto-Detail; Kategorie steht fett als erste Kommentarzeile (auch im PDF). Upload in aktive Kategorie ordnet automatisch zu; Mehrfach-Upload bleibt in der Fotoliste.
+- „Alle Fotos löschen“ mit Sicherheitsabfrage (Kategorien bleiben erhalten).
+- Kategorien bleiben bei Sicherung/Laden erhalten.

@@ -1259,6 +1259,27 @@
     .tb-confirm { margin: 8px 16px; padding: 12px; border-radius: 10px; background: #fdf6f5; border: 1px solid #f0c9c5; }
     .tb-confirm p { margin: 0 0 10px; font-size: 15px; }
     .tb-confirm .row2 { display: flex; gap: 8px; justify-content: flex-end; }
+    /* Foto-Kategorien */
+    .fcat-bar { display: flex; gap: 6px; overflow-x: auto; padding: 4px 0 10px; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+    .fcat-chip, .fcat-add { flex: 0 0 auto; border: 1px solid #d5dbe3; background: #fff; color: #1f2a37; border-radius: 999px; padding: 7px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+    .fcat-chip .fcat-n { color: #6b7280; font-weight: 500; }
+    .fcat-chip.on { background: #e8f1ff; border-color: #2f6fd6; color: #1d4fa3; }
+    .fcat-add { border-style: dashed; color: #2f6fd6; }
+    .foto-item.fcat-hidden { display: none !important; }
+    .foto-cat-pill { display: inline-block; align-self: flex-start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; background: #eef4ff; color: #1d4fa3; border: 1px solid #cfe0fb; border-radius: 999px; padding: 1px 8px; font-size: 12px; font-weight: 700; }
+    .fcat-select { width: 100%; font-size: 16px; padding: 9px 10px; border: 1px solid #d5dbe3; border-radius: 10px; background: #fff; color: #1f2a37; }
+    .fcat-overlay { position: fixed; inset: 0; background: rgba(15, 23, 42, .28); z-index: 3000; display: flex; align-items: flex-end; justify-content: center; }
+    .fcat-sheet { background: #fff; width: 100%; max-width: 520px; border-radius: 16px 16px 0 0; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); box-shadow: 0 -6px 24px rgba(0,0,0,.12); max-height: 85vh; overflow-y: auto; }
+    @media (min-width: 700px) { .fcat-overlay { align-items: center; } .fcat-sheet { border-radius: 16px; } }
+    .fcat-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 17px; }
+    .fcat-x, .fcat-del { background: #fff; border: 1px solid #e2e6ec; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    .fcat-new { display: flex; gap: 8px; }
+    .fcat-new input, .fcat-row input { flex: 1; min-width: 0; font-size: 16px; padding: 9px 10px; border: 1px solid #d5dbe3; border-radius: 10px; background: #fff; }
+    .fcat-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .fcat-row { display: flex; gap: 8px; align-items: center; }
+    .fcat-row .fcat-n { min-width: 22px; text-align: center; color: #6b7280; font-size: 13px; }
+    .fcat-hint { color: #6b7280; font-size: 12.5px; margin: 8px 0 0; }
+    .fcat-foot { display: flex; justify-content: flex-end; margin-top: 12px; }
   </style>
 </head>
 <body>
@@ -1337,7 +1358,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 64; /* Version 64 */
+    const APP_VERSION = 65; /* Version 65 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -1912,6 +1933,7 @@
         mitarbeiter: Object.assign(freshMitarbeiter(), a.mitarbeiter || {}),
         photos: Array.isArray(a.photos) ? a.photos.map(migratePhoto) : [],
         photoSortMode: a.photoSortMode === "date" ? "date" : "custom",
+        photoCategories: (() => { const o = []; (Array.isArray(a.photoCategories) ? a.photoCategories : []).concat((Array.isArray(a.photos) ? a.photos : []).map((x) => x && x.category)).forEach((c) => { c = String(c || "").trim(); if (c && o.indexOf(c) < 0) o.push(c); }); return o; })(),
         triState: true,
         neu: !!a.neu,
         status: a.status === "abgeschlossen" ? "abgeschlossen" : "offen",
@@ -1964,7 +1986,8 @@
         sortiernummer: p.sortiernummer == null || p.sortiernummer === "" ? 0 : Number(p.sortiernummer),
         druck: p.druck === undefined ? true : !!p.druck,
         annotations: Array.isArray(p.annotations) ? p.annotations : [],
-        annotated: !!p.annotated
+        annotated: !!p.annotated,
+        category: String(p.category || "").trim()
       };
       /* Version 59: Kommentar mit Formatierung (commentHtml) prüfen/bereinigen; reine Text-Kommentare bleiben unverändert */
       if ("commentHtml" in p) { out.commentHtml = p.commentHtml; commentNormalize(out); }
@@ -2222,7 +2245,7 @@
     /* v33: Inhalts-Prüfsumme (ohne Zeitstempel/Ansichts-Einstellungen). updatedAt wird bei jedem Speichern
        gesetzt (auch beim bloßen Öffnen) – für den Abgleich zählt deshalb changedAt (nur bei echter Änderung). */
     function auftragContentHash(r) {
-      const str = JSON.stringify({ meta: r.meta || {}, values: r.values || {}, mitarbeiter: r.mitarbeiter || {}, photos: r.photos || [], status: r.status || "offen", abgeschlossenAm: r.abgeschlossenAm || null });
+      const str = JSON.stringify({ meta: r.meta || {}, values: r.values || {}, mitarbeiter: r.mitarbeiter || {}, photos: r.photos || [], photoCategories: r.photoCategories || [], status: r.status || "offen", abgeschlossenAm: r.abgeschlossenAm || null });
       let h1 = 0x811c9dc5, h2 = 0x01000193;
       for (let i = 0; i < str.length; i++) { const c = str.charCodeAt(i); h1 = Math.imul(h1 ^ c, 16777619); h2 = Math.imul(h2 + c, 2654435761) ^ (h2 >>> 13); }
       return (h1 >>> 0).toString(16).padStart(8, "0") + (h2 >>> 0).toString(16).padStart(8, "0") + ":" + str.length;
@@ -2355,6 +2378,108 @@
       });
       return list;
     }
+
+    /* ===== Foto-Kategorien (Räume): fette erste Kommentarzeile ===== */
+    let fotoCatFilter = "";  /* "" = Alle, "__none" = Ohne Kategorie, sonst Kategoriename */
+    function photoCats() { if (!Array.isArray(current.photoCategories)) current.photoCategories = []; return current.photoCategories; }
+    function applyPhotoCategoryToComment(photo, oldCategory, newCategory) {
+      const oldC = String(oldCategory || "").trim(), newC = String(newCategory || "").trim();
+      let lines = commentLines(photo).map((l) => l.map((r) => Object.assign({}, r)));
+      if (lines.length === 1 && !lines[0].length) lines = [];
+      const firstTxt = lines.length ? richPlain([lines[0]]).trim() : null;
+      if (lines.length && ((oldC && firstTxt === oldC) || (newC && firstTxt === newC && lines[0].every((r) => r.b)))) lines.shift();
+      else if (lines.length && oldC) {
+        /* Text wurde direkt in die Kategoriezeile getippt: nur den fetten Kategorie-Lauf entfernen, Rest bleibt als eigene Zeile */
+        const L = lines[0], fi = L.findIndex((r) => r.b && r.t.trim() === oldC);
+        if (fi >= 0) { L.splice(fi, 1); if (L.length) { L[0].t = L[0].t.replace(/^\s+/, ""); L[L.length - 1].t = L[L.length - 1].t.replace(/\s+$/, ""); } if (!L.some((r) => r.t)) lines.shift(); }
+      }
+      const hasRest = lines.some((l) => l.length);
+      if (newC) {
+        lines.unshift([{ t: newC, b: true, i: false, u: false }]);
+        if (!hasRest) lines = [lines[0], []];  /* leere Zeile direkt darunter zum Weitertippen */
+      } else if (!hasRest) lines = [];
+      photo.category = newC;
+      commentStore(photo, lines);
+      return photo;
+    }
+    function catCount(c) { return (current.photos || []).filter((p) => (c === "__none" ? !p.category : p.category === c)).length; }
+    function photoMatchesCatFilter(p) { return !fotoCatFilter || (fotoCatFilter === "__none" ? !p.category : p.category === fotoCatFilter); }
+    function fotoCatBarHtml() {
+      const cats = photoCats();
+      if (fotoCatFilter && fotoCatFilter !== "__none" && cats.indexOf(fotoCatFilter) < 0) fotoCatFilter = "";
+      const none = catCount("__none");
+      const chip = (key, label, n) => '<button type="button" class="fcat-chip' + (fotoCatFilter === key ? " on" : "") + '" data-fcat="' + attr(key) + '">' + escapeHtml(label) + ' <span class="fcat-n">(' + n + ')</span></button>';
+      return '<div class="fcat-bar" id="fotoCatBar" role="group" aria-label="Foto-Kategorien">'
+        + chip("", "Alle", (current.photos || []).length)
+        + cats.map((c) => chip(c, c, catCount(c))).join("")
+        + (cats.length && none ? chip("__none", "Ohne Kategorie", none) : "")
+        + '<button type="button" class="fcat-add" id="fotoCatAdd">+ Kategorie</button></div>';
+    }
+    function renamePhotoCategory(oldC, newC) {
+      const cats = photoCats(); const i = cats.indexOf(oldC);
+      if (i < 0) return;
+      if (newC && cats.indexOf(newC) >= 0 && newC !== oldC) { toast("Kategorie gibt es schon", true); return; }
+      if (newC) cats[i] = newC; else cats.splice(i, 1);
+      (current.photos || []).forEach((p) => { if (p.category === oldC) applyPhotoCategoryToComment(p, oldC, newC); });
+      if (fotoCatFilter === oldC) fotoCatFilter = newC || "";
+      persistCurrent();
+    }
+    function openFotoCatSheet(onCreated) {
+      const old = document.getElementById("fcatSheet"); if (old) old.remove();
+      const ov = document.createElement("div");
+      ov.id = "fcatSheet"; ov.className = "fcat-overlay";
+      const close = () => { ov.remove(); if (view === "fotos") renderMain(); };
+      const draw = () => {
+        const cats = photoCats();
+        ov.innerHTML = '<div class="fcat-sheet" role="dialog" aria-label="Foto-Kategorien">'
+          + '<div class="fcat-head"><strong>Foto-Kategorien</strong><button type="button" class="fcat-x" data-fc-close aria-label="Schließen">✕</button></div>'
+          + '<div class="fcat-new"><input type="text" id="fcatNewInput" maxlength="120" placeholder="z. B. Wohnzimmer 1.OG Whg. Schulz" enterkeyhint="done" /><button type="button" class="btn primary" id="fcatNewBtn">Hinzufügen</button></div>'
+          + (cats.length ? '<div class="fcat-list">' + cats.map((c, i) => '<div class="fcat-row"><input type="text" value="' + attr(c) + '" data-fc-name="' + i + '" maxlength="120" aria-label="Kategorie umbenennen" /><span class="fcat-n">' + catCount(c) + '</span><button type="button" class="fcat-del" data-fc-del="' + i + '" aria-label="Kategorie löschen">🗑</button></div>').join("") + '</div><p class="fcat-hint">Umbenennen: Namen ändern und Feld verlassen – Fotos und fette Kommentarzeile werden angepasst.</p>' : '<p class="fcat-hint">Noch keine Kategorien.</p>')
+          + '<div class="fcat-foot"><button type="button" class="btn" data-fc-close>Fertig</button></div></div>';
+        const inp = ov.querySelector("#fcatNewInput");
+        const add = () => {
+          const v = inp.value.trim().replace(/\s+/g, " ");
+          if (!v) { inp.focus(); return; }
+          if (photoCats().indexOf(v) < 0) photoCats().push(v);
+          persistCurrent();
+          if (onCreated) { const cb = onCreated; onCreated = null; ov.remove(); cb(v); return; }
+          draw(); ov.querySelector("#fcatNewInput").focus();
+        };
+        ov.querySelector("#fcatNewBtn").addEventListener("click", add);
+        inp.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); add(); } });
+        ov.querySelectorAll("[data-fc-name]").forEach((el) => {
+          el.addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); el.blur(); } });
+          el.addEventListener("change", () => {
+            const oldC = photoCats()[+el.getAttribute("data-fc-name")], nv = el.value.trim().replace(/\s+/g, " ");
+            if (!nv) { el.value = oldC; return; }
+            if (nv !== oldC) { renamePhotoCategory(oldC, nv); draw(); }
+          });
+        });
+        ov.querySelectorAll("[data-fc-del]").forEach((b) => b.addEventListener("click", () => {
+          const c = photoCats()[+b.getAttribute("data-fc-del")], n = catCount(c);
+          if (n && !confirm("Kategorie „" + c + "“ löschen? " + n + " Foto(s) werden „Ohne Kategorie“, die fette Zeile im Kommentar wird entfernt.")) return;
+          renamePhotoCategory(c, "");
+          draw();
+        }));
+        ov.querySelectorAll("[data-fc-close]").forEach((b) => b.addEventListener("click", close));
+      };
+      ov.addEventListener("click", (e) => { if (e.target === ov) close(); });
+      document.body.appendChild(ov);
+      draw();
+      setTimeout(() => { const i = ov.querySelector("#fcatNewInput"); if (i) i.focus(); }, 30);
+    }
+    /* Editor-HTML: steht nur die Kategorie drin, gleich eine leere Zeile darunter zum Weitertippen */
+    function photoCommentEditorHtml(p) {
+      const lines = commentLines(p);
+      if (p.category && lines.filter((l) => l.length).length === 1 && richPlain([lines[0]]).trim() === p.category) return richEditorHtml([lines[0]]) + "<div><br></div>";
+      return richEditorHtml(lines);
+    }
+    function photoCatOptionsHtml(p) {
+      return '<option value="">Keine Kategorie</option>'
+        + photoCats().map((c) => '<option value="' + attr(c) + '"' + (p.category === c ? " selected" : "") + '>' + escapeHtml(c) + '</option>').join("")
+        + '<option value="__new">+ Neue Kategorie…</option>';
+    }
+    function photoCatSelectHtml(p) { return '<select id="photoCategory" class="fcat-select" aria-label="Kategorie">' + photoCatOptionsHtml(p) + '</select>'; }
 
     function sortedPhotos() {
       return photoSortMode === "date" ? photosByDate() : orderedPhotos();
@@ -2862,11 +2987,12 @@
         const first = idx === 0;
         const last = idx === n - 1;
         const pickNr = fotoPick ? fotoPick.indexOf(p.id) + 1 : 0;
-        return `<div class="foto-item${missing ? " no-comment" : ""}${pickNr ? " is-picked" : ""}" data-open-photo="${p.id}" data-index="${idx}" tabindex="0" role="button">
+        return `<div class="foto-item${missing ? " no-comment" : ""}${pickNr ? " is-picked" : ""}${photoMatchesCatFilter(p) ? "" : " fcat-hidden"}" data-cat="${attr(p.category || "")}" data-open-photo="${p.id}" data-index="${idx}" tabindex="0" role="button">
           <button type="button" class="foto-handle" data-drag-handle title="Verschieben" aria-label="Reihenfolge ändern">${ICO.handle}</button>
           <input type="text" class="foto-pos" data-foto-pos="${p.id}" value="${idx + 1}" inputmode="numeric" pattern="[0-9]*" enterkeyhint="done" autocomplete="off" draggable="false" maxlength="4" title="Position (1–${n}): Zielnummer eingeben" aria-label="Position von Foto ${idx + 1} (1 bis ${n})"${fotoPick ? ' readonly tabindex="-1"' : ""} />
           <img class="foto-thumb" alt="" data-thumb="${p.id}" />
           <div class="foto-meta">
+            ${p.category ? '<span class="foto-cat-pill" title="Kategorie">' + escapeHtml(p.category) + '</span>' : ""}
             <span class="foto-name">${escapeHtml(p.name)}</span>
             <span class="foto-sub">Nr. ${p.sortiernummer} · ${escapeHtml(formatDateDe(p.date))}${p.annotated ? ' <span class="foto-badge">Markiert</span>' : ""}${p.druck ? ' <span class="foto-badge foto-badge-druck" title="Wird auf den Leckortungsbericht gedruckt">' + ICO.printer + ' Druck</span>' : ""}</span>
             ${missing ? '<span class="foto-flag">Kommentar fehlt</span>' : (p.comment ? `<span class="foto-sub foto-komm">${escapeHtml(String(p.comment).replace(/\n+/g, " "))}</span>` : "")}
@@ -2894,12 +3020,14 @@
           <div class="fotos-count">${escapeHtml(count)}</div>
           <div class="fotos-tools">
           ${fotoPick ? "" : `<button type="button" class="foto-pick-btn" id="fotoPickStart"${n < 2 ? " disabled" : ""} title="Fotos der Reihe nach antippen, um die Reihenfolge festzulegen">Reihenfolge tippen</button>`}
+          ${(!fotoPick && (current.photos || []).length > 0) ? `<button type="button" class="foto-pick-btn" id="btnDeleteAllPhotos" style="color:#b91c1c;border-color:#fca5a5;background:#fef2f2;" title="Alle Fotos in diesem Auftrag löschen">Alle Fotos löschen</button>` : ""}
           <div class="foto-ansicht" role="group" aria-label="Fotoansicht">
             <button type="button" data-fotoansicht="liste" class="${kacheln ? "" : "on"}" aria-pressed="${kacheln ? "false" : "true"}">Liste</button>
             <button type="button" data-fotoansicht="kacheln" class="${kacheln ? "on" : ""}" aria-pressed="${kacheln ? "true" : "false"}">Kacheln</button>
           </div>
           </div>
         </div>
+        ${fotoPick ? "" : fotoCatBarHtml()}
         ${fotoPick ? `<div class="foto-pick-bar" id="fotoPickBar" role="region" aria-label="Reihenfolge tippen">
           <span class="foto-pick-info" id="fotoPickInfo" aria-live="polite">${escapeHtml(fotoPickInfoText(n))}</span>
           <button type="button" class="btn" id="fotoPickCancel">Abbrechen</button>
@@ -2928,9 +3056,14 @@
             <div class="fg-cap">Name</div>
             <div class="ro">${escapeHtml(p.name)}</div>
           </div>
+          </div>
+          <div class="fg">
+            <div class="fg-cap">Kategorie</div>
+            ${photoCatSelectHtml(p)}
+          </div>
           <div class="fg">
             <div class="fg-cap">Kommentar</div>
-            <div id="photoComment" data-phfield="comment" data-rich="1" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Kommentar" spellcheck="true" autocapitalize="sentences" placeholder="Geben Sie hier Ihren Text ein"${dis} class="rich ${commentInvalid && photoEditMode ? "is-invalid" : ""}">${richEditorHtml(commentLines(p))}</div>
+            <div id="photoComment" data-phfield="comment" data-rich="1" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Kommentar" spellcheck="true" autocapitalize="sentences" placeholder="Geben Sie hier Ihren Text ein"${dis} class="rich ${commentInvalid && photoEditMode ? "is-invalid" : ""}">${photoCommentEditorHtml(p)}</div>
             <div class="rich-foot">${richBarHtml()}</div>
             <p class="hint${commentInvalid ? " show" : ""}" id="commentHint">Ein Kommentar ist erforderlich, wenn das Foto auf den Leckortungsbericht gedruckt wird.</p>
           </div>
@@ -3064,6 +3197,8 @@
       main.querySelectorAll("[data-foto-pos]").forEach(bindFotoPos);
       const pickStart = document.getElementById("fotoPickStart");
       if (pickStart) pickStart.addEventListener("click", (e) => { e.preventDefault(); fotoPickStart(); });
+      const delAll = document.getElementById("btnDeleteAllPhotos");
+      if (delAll) delAll.addEventListener("click", (e) => { e.preventDefault(); deleteAllPhotos(); });
       const pickCancel = document.getElementById("fotoPickCancel");
       if (pickCancel) pickCancel.addEventListener("click", (e) => { e.preventDefault(); fotoPickEnd(); renderMain(); });
       const pickApply = document.getElementById("fotoPickApply");
@@ -3075,6 +3210,14 @@
         e.preventDefault(); e.stopPropagation();
         fotoPickToggle(it.getAttribute("data-open-photo"));
       }, true);
+      main.querySelectorAll("[data-fcat]").forEach((b) => b.addEventListener("click", (e) => {
+        e.preventDefault();
+        fotoCatFilter = b.getAttribute("data-fcat") || "";
+        fotoHoverHide();
+        renderMain();
+      }));
+      const fcAdd = document.getElementById("fotoCatAdd");
+      if (fcAdd) fcAdd.addEventListener("click", (e) => { e.preventDefault(); openFotoCatSheet(); });
       main.querySelectorAll("[data-fotoansicht]").forEach((b) => b.addEventListener("click", (e) => {
         e.preventDefault();
         const v = b.getAttribute("data-fotoansicht");
@@ -3178,6 +3321,23 @@
           updateCommentHint(false);
         });
       }
+      const catSel = document.getElementById("photoCategory");
+      if (catSel) catSel.addEventListener("change", () => {
+        const p = getPhoto(activePhotoId);
+        if (!p) return;
+        readPhotoDetailIntoModel();
+        const setCat = (c) => {
+          applyPhotoCategoryToComment(p, p.category, c);
+          persistCurrent();
+          const ed = document.getElementById("photoComment");
+          if (ed) ed.innerHTML = photoCommentEditorHtml(p);
+          catSel.innerHTML = photoCatOptionsHtml(p);
+          catSel.value = p.category || "";
+          updateCommentHint(false);
+        };
+        if (catSel.value === "__new") { catSel.value = p.category || ""; openFotoCatSheet((c) => setCat(c)); return; }
+        setCat(catSel.value);
+      });
       bindPhotoCheckbox(folge, (on) => {
         const p = getPhoto(activePhotoId);
         if (p) p.folgeauftrag = on;
@@ -3516,6 +3676,7 @@
             sortiernummer: nextSortNumber(),
             druck: false
           });
+          if (fotoCatFilter && fotoCatFilter !== "__none" && photoCats().indexOf(fotoCatFilter) >= 0) applyPhotoCategoryToComment(p, "", fotoCatFilter);
           current.photos.push(p);
           await idbPutPhoto(current.id, p.id, scaled.blob, { width: scaled.width, height: scaled.height, mime: "image/jpeg" });
           newIds.push(p.id);
@@ -3527,7 +3688,9 @@
       document.getElementById("photoInput").value = "";
       if (newIds.length) {
         toast(newIds.length === 1 ? "1 Foto hinzugefügt" : newIds.length + " Fotos hinzugefügt");
-        openPhotoDetail(newIds[0], false);
+        if (newIds.length === 1) openPhotoDetail(newIds[0], false);
+        else if (view === "fotos") renderApp();
+        else showView("fotos");
       }
     }
 
@@ -3542,6 +3705,25 @@
       if (view === "fotodetail") showView("fotos");
       else renderApp();
     }
+
+    async function deleteAllPhotos() {
+      const list = Array.isArray(current.photos) ? current.photos.slice() : [];
+      if (!list.length) return;
+      const msg = list.length === 1
+        ? "Wirklich das 1 Foto in diesem Auftrag unwiderruflich löschen?"
+        : "Wirklich alle " + list.length + " Fotos in diesem Auftrag unwiderruflich löschen?";
+      if (!confirm(msg)) return;
+      for (const p of list) {
+        try { await idbDeletePhoto(current.id, p.id); } catch (e) {}
+      }
+      current.photos = [];
+      activePhotoId = null;
+      fotoCatFilter = "";
+      applyPhotoOrder([], photoSortMode === "date" ? "date" : "custom");
+      toast("Alle Fotos gelöscht");
+      renderApp();
+    }
+
 
     async function openLightbox() {
       const img = document.getElementById("lightboxImg");
