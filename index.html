@@ -1298,7 +1298,7 @@
   <div class="overlay" id="overlay" hidden></div>
   <aside class="drawer" id="drawer" aria-hidden="true" role="dialog" aria-labelledby="drawerTitle">
     <div class="drawer-head">
-      <button class="hdr-btn" id="btnCloseDrawer" aria-label="Zurück">
+      <button class="hdr-btn" id="btnCloseDrawer" aria-label="Zurück" hidden style="display:none !important;">
         <svg viewBox="0 0 24 24"><path d="M15.4 4.6 13.99 3.2 5.2 12l8.79 8.8 1.41-1.4L8 12z"/></svg>
       </button>
       <h2 id="drawerTitle">Aufträge</h2>
@@ -1358,7 +1358,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 65; /* Version 65 */
+    const APP_VERSION = 66; /* Version 66 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -4276,7 +4276,7 @@
     }
     document.getElementById("btnCloseDrawer").addEventListener("click", closeDrawer);
     overlay.addEventListener("click", closeDrawer);
-    document.getElementById("btnNew").addEventListener("click", () => { newAuftrag(); });
+    document.getElementById("btnNew").addEventListener("click", () => { newAuftrag(); closeDrawer(); }); /* v66: ohne Zurück-Pfeil schließt „Neu“ die Übersicht */
     document.getElementById("photoInput").addEventListener("change", (e) => addPhotosFromFiles(e.target.files));
     document.getElementById("lightbox").addEventListener("click", (e) => {
       if (e.target.id === "lightbox" || e.target.id === "lightboxImg" || e.target.closest("#btnCloseLightbox")) closeLightbox();
@@ -8439,6 +8439,8 @@
     renderApp();
     persistCurrent();
     updateDocsButtons();
+    /* v66: Start in der Auftragsübersicht (wie Test-Server) */
+    try { openDrawer(); } catch (e) {}
   })();
   </script>
 </body>
