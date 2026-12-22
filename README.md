@@ -51,7 +51,7 @@ Beim Verschieben eines Fotos am Griff ≡ wird eine Kopie der Karte als Zieh-Abb
 - Gespeichert wird wie beim Ziehen (`sortiernummer`, eigene Reihenfolge). Auf schmalen Bildschirmen ist die Listenansicht jetzt zweizeilig, damit Text und Zahlenfeld Platz haben.
 
 ## Tests
-Playwright-Tests liegen außerhalb des Repos (`v45`–`v67`). Testdaten sind erfunden, keine echten Kundendaten.
+Playwright-Tests liegen außerhalb des Repos (`v45`–`v68`). Testdaten sind erfunden, keine echten Kundendaten.
 
 ### v62
 - Zahlenfeld-Umsortierung (Liste & Kacheln): Ansicht springt nicht mehr zum verschobenen Foto; Scrollposition bleibt exakt, Fokus bleibt im angetippten nächsten Zahlenfeld (direkt weitertippen möglich).
@@ -74,3 +74,6 @@ Playwright-Tests liegen außerhalb des Repos (`v45`–`v67`). Testdaten sind erf
 
 ### v67
 - Fotodetails Kommentarfeld (`#photoComment`): nach Kategorie-Auswahl/Wechsel wird `richSyncEmpty(ed)` aufgerufen, damit der graue Platzhaltertext die fette Kategoriezeile nicht überlagert.
+
+### v68
+- Foto-Markierungs-Editor (`.annot-editor`): Eingefügter Text ist direkt ausgewählt (blauer/weißer Rahmen, Eck-Griff unten rechts zum stufenlosen Verkleinern/Vergrößern, `✕`-Griff oben rechts zum Löschen), frei verschiebbar (Touch & Maus), per Doppeltipp bearbeitbar und im ausgewählten Zustand direkt umfärbbar; volle Undo/Redo-Unterstützung, keine Griffe im gespeicherten Bild.

@@ -1358,7 +1358,7 @@
 
   <script>
   (function () {
-    const APP_VERSION = 67; /* Version 67 */
+    const APP_VERSION = 68; /* Version 68 */
     const STORAGE_CURRENT = "leckortung.current";
     const STORAGE_LIST = "leckortung.reports";
     const DB_NAME = "leckortung";
@@ -6786,7 +6786,11 @@
       cssH: 0,
       imgW: 0,
       imgH: 0,
-      pointerId: null
+      pointerId: null,
+      selectedIndex: -1,
+      textAction: null,
+      editIndex: -1,
+      lastTextTap: null
     };
 
     function annotColorHex(id) {
@@ -6804,6 +6808,142 @@
 
     function annotFontPx(widthToken, imgW, imgH) {
       return annotStrokePx(widthToken, imgW, imgH) * 6.5;
+    }
+
+    function annotTextFontSize(s, imgW, imgH) {
+      if (s && typeof s.fontSize === "number" && isFinite(s.fontSize) && s.fontSize > 0) return s.fontSize;
+      return annotFontPx(s && s.width, imgW, imgH);
+    }
+
+    function annotTextClampFontSize(size, imgW, imgH) {
+      const edge = Math.max(imgW || annot.imgW || 1600, imgH || annot.imgH || 1200);
+      const minPx = Math.max(8, edge * 0.012);
+      const maxPx = Math.max(minPx * 4, edge * 0.25);
+      return Math.max(minPx, Math.min(maxPx, size));
+    }
+
+    function annotTextBox(ctx, s, imgW, imgH) {
+      const size = annotTextFontSize(s, imgW, imgH);
+      ctx.save();
+      ctx.font = "bold " + size + "px Arial, sans-serif";
+      const w = Math.max(size * 0.5, ctx.measureText(s.text || "").width);
+      ctx.restore();
+      const h = size * 1.18;
+      const pad = Math.max(6 / (annot.scale || 1), size * 0.12);
+      return { x: s.x - pad, y: s.y - pad, w: w + pad * 2, h: h + pad * 2, tx: s.x, ty: s.y, tw: w, th: h, size: size };
+    }
+
+    function annotGetTextBox(s) {
+      const canvas = document.getElementById("annotCanvas");
+      if (!canvas || !s || s.type !== "text") return null;
+      return annotTextBox(canvas.getContext("2d"), s, annot.imgW, annot.imgH);
+    }
+
+    function annotBoxToCss(box) {
+      return {
+        x: annot.ox + box.x * annot.scale,
+        y: annot.oy + box.y * annot.scale,
+        w: box.w * annot.scale,
+        h: box.h * annot.scale
+      };
+    }
+
+    function annotCanvasCssPt(e) {
+      const canvas = document.getElementById("annotCanvas");
+      const r = canvas.getBoundingClientRect();
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    }
+
+    function annotHitTestSelected(clientX, clientY) {
+      if (annot.selectedIndex < 0 || annot.selectedIndex >= annot.shapes.length) return null;
+      const s = annot.shapes[annot.selectedIndex];
+      if (!s || s.type !== "text") return null;
+      const canvas = document.getElementById("annotCanvas");
+      if (!canvas) return null;
+      const r = canvas.getBoundingClientRect();
+      const cx = clientX - r.left, cy = clientY - r.top;
+      const c = annotBoxToCss(annotTextBox(canvas.getContext("2d"), s, annot.imgW, annot.imgH));
+      if (Math.hypot(cx - (c.x + c.w), cy - (c.y + c.h)) <= 24) return "resize";
+      if (Math.hypot(cx - (c.x + c.w), cy - c.y) <= 20) return "delete";
+      const tol = 8;
+      if (cx >= c.x - tol && cx <= c.x + c.w + tol && cy >= c.y - tol && cy <= c.y + c.h + tol) return "move";
+      return null;
+    }
+
+    function annotFindTextAt(clientX, clientY) {
+      const canvas = document.getElementById("annotCanvas");
+      if (!canvas) return -1;
+      const r = canvas.getBoundingClientRect();
+      const cx = clientX - r.left, cy = clientY - r.top;
+      const ctx = canvas.getContext("2d");
+      const tol = 8;
+      for (let i = annot.shapes.length - 1; i >= 0; i--) {
+        const s = annot.shapes[i];
+        if (!s || s.type !== "text" || !s.text) continue;
+        const c = annotBoxToCss(annotTextBox(ctx, s, annot.imgW, annot.imgH));
+        if (cx >= c.x - tol && cx <= c.x + c.w + tol && cy >= c.y - tol && cy <= c.y + c.h + tol) return i;
+      }
+      return -1;
+    }
+
+    function drawAnnotSelection(ctx, s) {
+      if (!s || s.type !== "text" || !s.text) return;
+      const c = annotBoxToCss(annotTextBox(ctx, s, annot.imgW, annot.imgH));
+      ctx.save();
+      /* Außen weißer Kontrast-Rahmen, innen blau gestrichelt */
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(255,255,255,0.92)";
+      ctx.setLineDash([]);
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = "#1a5fad";
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(c.x, c.y, c.w, c.h);
+      ctx.setLineDash([]);
+
+      /* Eck-Griff unten rechts: Verkleinern / Vergrößern */
+      const rx = c.x + c.w, ry = c.y + c.h;
+      ctx.beginPath();
+      ctx.arc(rx, ry, 13, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffffff";
+      ctx.shadowColor = "rgba(0,0,0,0.32)";
+      ctx.shadowBlur = 4;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = "#1a5fad";
+      ctx.stroke();
+      /* Doppelpfeil-Symbol im Resize-Griff */
+      ctx.beginPath();
+      ctx.moveTo(rx - 5, ry - 5); ctx.lineTo(rx + 5, ry + 5);
+      ctx.moveTo(rx - 5, ry - 1); ctx.lineTo(rx - 5, ry - 5); ctx.lineTo(rx - 1, ry - 5);
+      ctx.moveTo(rx + 5, ry + 1); ctx.lineTo(rx + 5, ry + 5); ctx.lineTo(rx + 1, ry + 5);
+      ctx.lineWidth = 1.8;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.strokeStyle = "#1a5fad";
+      ctx.stroke();
+
+      /* Lösch-Griff oben rechts (X) */
+      const dx = c.x + c.w, dy = c.y;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 11, 0, Math.PI * 2);
+      ctx.fillStyle = "#d93025";
+      ctx.shadowColor = "rgba(0,0,0,0.32)";
+      ctx.shadowBlur = 4;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(dx - 4, dy - 4); ctx.lineTo(dx + 4, dy + 4);
+      ctx.moveTo(dx + 4, dy - 4); ctx.lineTo(dx - 4, dy + 4);
+      ctx.lineWidth = 2;
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+      ctx.restore();
     }
 
     function drawAnnotShape(ctx, s, imgW, imgH) {
@@ -6855,7 +6995,7 @@
         ctx.ellipse(cx, cy, Math.max(rx, 0.5), Math.max(ry, 0.5), 0, 0, Math.PI * 2);
         ctx.stroke();
       } else if (s.type === "text" && s.text) {
-        const size = annotFontPx(s.width, imgW, imgH);
+        const size = annotTextFontSize(s, imgW, imgH);
         ctx.font = "bold " + size + "px Arial, sans-serif";
         ctx.textBaseline = "top";
         ctx.fillText(s.text, s.x, s.y);
@@ -6887,6 +7027,9 @@
       annot.shapes.forEach((s) => drawAnnotShape(ctx, s, annot.imgW, annot.imgH));
       if (annot.draft) drawAnnotShape(ctx, annot.draft, annot.imgW, annot.imgH);
       ctx.restore();
+      if (annot.selectedIndex >= 0 && annot.selectedIndex < annot.shapes.length) {
+        drawAnnotSelection(ctx, annot.shapes[annot.selectedIndex]);
+      }
     }
 
     function annotLayout() {
@@ -6920,10 +7063,17 @@
       annotUpdateButtons();
     }
 
+    function annotValidateSelection() {
+      if (annot.selectedIndex < 0 || annot.selectedIndex >= annot.shapes.length || annot.shapes[annot.selectedIndex].type !== "text") {
+        annot.selectedIndex = -1;
+      }
+    }
+
     function annotUndo() {
       if (annot.historyIndex <= 0) return;
       annot.historyIndex -= 1;
       annot.shapes = JSON.parse(JSON.stringify(annot.history[annot.historyIndex]));
+      annotValidateSelection();
       annot.dirty = true;
       annotUpdateButtons();
       annotRedraw();
@@ -6933,6 +7083,7 @@
       if (annot.historyIndex >= annot.history.length - 1) return;
       annot.historyIndex += 1;
       annot.shapes = JSON.parse(JSON.stringify(annot.history[annot.historyIndex]));
+      annotValidateSelection();
       annot.dirty = true;
       annotUpdateButtons();
       annotRedraw();
@@ -6942,6 +7093,8 @@
       if (!annot.shapes.length) return;
       if (!confirm("Alle Markierungen auf diesem Bild löschen?")) return;
       annot.shapes = [];
+      annot.selectedIndex = -1;
+      annot.textAction = null;
       annotPushHistory();
       annotRedraw();
     }
@@ -6996,9 +7149,33 @@
         const tool = e.target.closest("[data-tool]");
         const col = e.target.closest("[data-color]");
         const w = e.target.closest("[data-width]");
-        if (tool) { annot.tool = tool.getAttribute("data-tool"); annotUpdateButtons(); }
-        if (col) { annot.color = col.getAttribute("data-color"); annotUpdateButtons(); }
-        if (w) { annot.width = w.getAttribute("data-width"); annotUpdateButtons(); }
+        if (tool) {
+          annot.tool = tool.getAttribute("data-tool");
+          if (annot.tool !== "text") { annot.selectedIndex = -1; annot.textAction = null; }
+          annotUpdateButtons();
+          annotRedraw();
+        }
+        if (col) {
+          annot.color = col.getAttribute("data-color");
+          if (annot.selectedIndex >= 0 && annot.shapes[annot.selectedIndex] && annot.shapes[annot.selectedIndex].type === "text") {
+            if (annot.shapes[annot.selectedIndex].color !== annot.color) {
+              annot.shapes[annot.selectedIndex].color = annot.color;
+              annotPushHistory();
+            }
+            annotRedraw();
+          }
+          annotUpdateButtons();
+        }
+        if (w) {
+          annot.width = w.getAttribute("data-width");
+          if (annot.selectedIndex >= 0 && annot.shapes[annot.selectedIndex] && annot.shapes[annot.selectedIndex].type === "text") {
+            annot.shapes[annot.selectedIndex].width = annot.width;
+            annot.shapes[annot.selectedIndex].fontSize = annotFontPx(annot.width, annot.imgW, annot.imgH);
+            annotPushHistory();
+            annotRedraw();
+          }
+          annotUpdateButtons();
+        }
       });
       const canvas = document.getElementById("annotCanvas");
       canvas.addEventListener("pointerdown", onAnnotDown);
@@ -7015,19 +7192,66 @@
 
     function onAnnotDown(e) {
       if (!annot.open || e.button) return;
+      const pop = document.getElementById("annotTextPop");
+      if (pop && pop.classList.contains("open")) { annotCancelText(); return; }
       e.preventDefault();
       e.stopPropagation();
+      const p = annotPtr(e);
+      if (annot.tool === "text") {
+        const selHit = annotHitTestSelected(e.clientX, e.clientY);
+        if (selHit === "delete") {
+          annot.shapes.splice(annot.selectedIndex, 1);
+          annot.selectedIndex = -1;
+          annot.textAction = null;
+          annot.lastTextTap = null;
+          annotPushHistory();
+          annotRedraw();
+          return;
+        }
+        if (selHit === "resize") {
+          const s = annot.shapes[annot.selectedIndex];
+          const box = annotGetTextBox(s);
+          const origSize = annotTextFontSize(s, annot.imgW, annot.imgH);
+          const origDist = Math.max(10 / (annot.scale || 1), Math.hypot(p.x - box.x, p.y - box.y));
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+          annot.pointerId = e.pointerId;
+          annot.textAction = { mode: "resize", index: annot.selectedIndex, anchorX: box.x, anchorY: box.y, origFontSize: origSize, origDist: origDist, moved: false };
+          return;
+        }
+        if (selHit === "move") {
+          const s = annot.shapes[annot.selectedIndex];
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+          annot.pointerId = e.pointerId;
+          annot.textAction = { mode: "move", index: annot.selectedIndex, startX: p.x, startY: p.y, origX: s.x, origY: s.y, moved: false };
+          return;
+        }
+        const hitIdx = annotFindTextAt(e.clientX, e.clientY);
+        if (hitIdx >= 0) {
+          annot.selectedIndex = hitIdx;
+          const s = annot.shapes[hitIdx];
+          try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
+          annot.pointerId = e.pointerId;
+          annot.textAction = { mode: "move", index: hitIdx, startX: p.x, startY: p.y, origX: s.x, origY: s.y, moved: false };
+          annotRedraw();
+          return;
+        }
+        if (annot.selectedIndex >= 0) {
+          annot.selectedIndex = -1;
+          annot.lastTextTap = null;
+          annotRedraw();
+          return;
+        }
+        annot.editIndex = -1;
+        annot.draft = { type: "text", color: annot.color, width: annot.width, fontSize: annotFontPx(annot.width, annot.imgW, annot.imgH), x: p.x, y: p.y, text: "" };
+        annot.drawing = false;
+        annotShowTextPop(e.clientX, e.clientY, "");
+        return;
+      }
       try { e.currentTarget.setPointerCapture(e.pointerId); } catch (err) {}
       annot.pointerId = e.pointerId;
-      const p = annotPtr(e);
       annot.drawing = true;
       if (annot.tool === "freehand") {
         annot.draft = { type: "freehand", color: annot.color, width: annot.width, points: [{ x: p.x, y: p.y }] };
-      } else if (annot.tool === "text") {
-        annot.draft = { type: "text", color: annot.color, width: annot.width, x: p.x, y: p.y, text: "" };
-        annot.drawing = false;
-        annotShowTextPop(e.clientX, e.clientY);
-        return;
       } else {
         annot.draft = { type: annot.tool, color: annot.color, width: annot.width, x1: p.x, y1: p.y, x2: p.x, y2: p.y, x: p.x, y: p.y, w: 0, h: 0 };
       }
@@ -7035,7 +7259,37 @@
     }
 
     function onAnnotMove(e) {
-      if (!annot.drawing || !annot.draft) return;
+      if (annot.textAction) {
+        if (annot.pointerId != null && e.pointerId !== annot.pointerId) return;
+        e.preventDefault();
+        const p = annotPtr(e);
+        const ta = annot.textAction;
+        const s = annot.shapes[ta.index];
+        if (!s) return;
+        if (ta.mode === "move") {
+          const dx = p.x - ta.startX, dy = p.y - ta.startY;
+          if (Math.hypot(dx, dy) > 2 / (annot.scale || 1)) ta.moved = true;
+          s.x = Math.max(-annot.imgW * 0.2, Math.min(annot.imgW * 0.98, ta.origX + dx));
+          s.y = Math.max(-annot.imgH * 0.1, Math.min(annot.imgH * 0.98, ta.origY + dy));
+        } else if (ta.mode === "resize") {
+          const dist = Math.max(4 / (annot.scale || 1), Math.hypot(p.x - ta.anchorX, p.y - ta.anchorY));
+          const nextSize = annotTextClampFontSize(ta.origFontSize * (dist / ta.origDist), annot.imgW, annot.imgH);
+          if (Math.abs(nextSize - ta.origFontSize) > 0.5) ta.moved = true;
+          s.fontSize = nextSize;
+        }
+        annotRedraw();
+        return;
+      }
+      if (!annot.drawing || !annot.draft) {
+        if (annot.open && annot.tool === "text") {
+          const canvas = document.getElementById("annotCanvas");
+          if (canvas) {
+            const h = annotHitTestSelected(e.clientX, e.clientY);
+            canvas.style.cursor = h === "resize" ? "nwse-resize" : h === "delete" ? "pointer" : (h === "move" || annotFindTextAt(e.clientX, e.clientY) >= 0) ? "move" : "crosshair";
+          }
+        }
+        return;
+      }
       if (annot.pointerId != null && e.pointerId !== annot.pointerId) return;
       e.preventDefault();
       const p = annotPtr(e);
@@ -7054,6 +7308,30 @@
     }
 
     function onAnnotUp(e) {
+      if (annot.textAction) {
+        if (annot.pointerId != null && e.pointerId !== annot.pointerId) return;
+        const ta = annot.textAction;
+        annot.textAction = null;
+        annot.pointerId = null;
+        if (ta.moved) {
+          annotPushHistory();
+          annot.lastTextTap = null;
+        } else if (ta.mode === "move") {
+          const now = Date.now();
+          if (annot.lastTextTap && annot.lastTextTap.index === ta.index && (now - annot.lastTextTap.time) < 400) {
+            annot.lastTextTap = null;
+            const s = annot.shapes[ta.index];
+            if (s && s.type === "text") {
+              annot.editIndex = ta.index;
+              annotShowTextPop(e.clientX, e.clientY, s.text || "");
+            }
+          } else {
+            annot.lastTextTap = { index: ta.index, time: now };
+          }
+        }
+        annotRedraw();
+        return;
+      }
       if (!annot.drawing && annot.tool !== "text") return;
       if (annot.pointerId != null && e.pointerId !== annot.pointerId) return;
       if (annot.draft && annot.draft.type !== "text") {
@@ -7067,7 +7345,7 @@
     }
 
     let annotTextPos = null;
-    function annotShowTextPop(clientX, clientY) {
+    function annotShowTextPop(clientX, clientY, initialValue) {
       const pop = document.getElementById("annotTextPop");
       const stage = document.getElementById("annotStage");
       const sr = stage.getBoundingClientRect();
@@ -7082,16 +7360,29 @@
       pop.style.left = left + "px";
       pop.style.top = top + "px";
       const input = document.getElementById("annotTextInput");
-      input.value = "";
-      setTimeout(() => input.focus(), 30);
+      input.value = initialValue || "";
+      setTimeout(() => { input.focus(); if (initialValue) input.select(); }, 30);
     }
     function annotCommitText() {
       const input = document.getElementById("annotTextInput");
       const text = (input && input.value || "").trim();
       document.getElementById("annotTextPop").classList.remove("open");
-      if (text && annot.draft && annot.draft.type === "text") {
+      if (annot.editIndex >= 0 && annot.editIndex < annot.shapes.length) {
+        const s = annot.shapes[annot.editIndex];
+        if (text) {
+          if (s.text !== text) { s.text = text; annotPushHistory(); }
+          annot.selectedIndex = annot.editIndex;
+        } else {
+          annot.shapes.splice(annot.editIndex, 1);
+          annot.selectedIndex = -1;
+          annotPushHistory();
+        }
+        annot.editIndex = -1;
+      } else if (text && annot.draft && annot.draft.type === "text") {
         annot.draft.text = text;
+        if (!annot.draft.fontSize) annot.draft.fontSize = annotFontPx(annot.draft.width, annot.imgW, annot.imgH);
         annot.shapes.push(annot.draft);
+        annot.selectedIndex = annot.shapes.length - 1;
         annotPushHistory();
       }
       annot.draft = null;
@@ -7100,6 +7391,7 @@
     function annotCancelText() {
       document.getElementById("annotTextPop").classList.remove("open");
       annot.draft = null;
+      annot.editIndex = -1;
       annotRedraw();
     }
 
@@ -7156,6 +7448,10 @@
         annot.draft = null;
         annot.drawing = false;
         annot.dirty = false;
+        annot.selectedIndex = -1;
+        annot.textAction = null;
+        annot.editIndex = -1;
+        annot.lastTextTap = null;
         annot.tool = "freehand";
         annot.color = "rot";
         annot.width = "mid";
@@ -7209,6 +7505,10 @@
       annot.open = false;
       annot.img = null;
       annot.shapes = [];
+      annot.selectedIndex = -1;
+      annot.textAction = null;
+      annot.editIndex = -1;
+      annot.lastTextTap = null;
       annotRevokeImgUrl();
       document.getElementById("annotEditor").classList.remove("open");
       document.getElementById("annotEditor").hidden = true;
